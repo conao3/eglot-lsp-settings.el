@@ -204,9 +204,10 @@ See `eglot-lsp-settings--registry' for the format."
                     (let* ((name (plist-get spec :command))
                            (cell (assoc name servers)))
                       (if cell
-                          (setcdr cell (plist-put (cdr cell) :filetypes
-                                                  (append (plist-get (cdr cell) :filetypes)
-                                                          (list filetype))))
+                          (unless (member filetype (plist-get (cdr cell) :filetypes))
+                            (setcdr cell (plist-put (cdr cell) :filetypes
+                                                    (append (plist-get (cdr cell) :filetypes)
+                                                            (list filetype)))))
                         (push (cons name (list :filetypes (list filetype)
                                                :requires (plist-get spec :requires)
                                                :description (plist-get spec :description)
@@ -307,7 +308,8 @@ See `eglot-lsp-settings--registry' for the format."
         (goto-char (point-max))
         (let ((start (point)))
           (insert string)
-          (comint-carriage-motion start (point))
+          (comint-carriage-motion (save-excursion (goto-char start) (line-beginning-position))
+                                  (point))
           (ansi-color-apply-on-region start (point))))
       (when follow (goto-char (point-max)))
       (dolist (win (get-buffer-window-list (current-buffer) nil t))
@@ -321,10 +323,22 @@ See `eglot-lsp-settings--registry' for the format."
 ;;; Install and uninstall
 
 (defun eglot-lsp-settings--installer-command (script)
-  "Return the command line to run installer SCRIPT."
+  "Return the command line to run installer SCRIPT.
+On systems other than Windows, the interpreter is the program named on
+the shebang line of SCRIPT, or sh when there is none."
   (if (eq system-type 'windows-nt)
       (list "cmd.exe" "/c" script)
-    (list "sh" script)))
+    (let* ((line (with-temp-buffer
+                   (insert-file-contents script nil 0 256)
+                   (buffer-substring (point-min) (line-end-position))))
+           (words (and (string-prefix-p "#!" line)
+                       (split-string (substring line 2) "[ \t]+" t)))
+           (words (if (equal (and words (file-name-nondirectory (car words))) "env")
+                      (cdr words)
+                    words)))
+      (append (list (if words (file-name-nondirectory (car words)) "sh"))
+              (cdr words)
+              (list script)))))
 
 (defun eglot-lsp-settings--read-server (prompt servers)
   "Read a server name with PROMPT from SERVERS."
@@ -458,8 +472,9 @@ non-nil when the installation succeeded and nil when it failed."
 ;;; Eglot integration
 
 (defun eglot-lsp-settings--filetype-modes (filetype)
-  "Return the major modes for the Vim FILETYPE."
-  (unless (equal filetype "*")
+  "Return the major modes for the Vim FILETYPE.
+The filetypes \"*\" and \"_\", which stand for any file, have none."
+  (unless (member filetype '("*" "_"))
     (delete-dups
      (append (cdr (assoc filetype eglot-lsp-settings-filetype-modes))
              (list (intern (concat filetype "-mode"))
@@ -486,7 +501,8 @@ non-nil when the installation succeeded and nil when it failed."
 (defun eglot-lsp-settings--filetypes (name)
   "Return the Vim filetypes server NAME handles."
   (or (plist-get (cdr (assoc name eglot-lsp-settings-data)) :allowlist)
-      (plist-get (cdr (assoc name eglot-lsp-settings--registry-cache)) :filetypes)))
+      (and (file-exists-p (expand-file-name "settings.json" (eglot-lsp-settings--repository-dir)))
+           (plist-get (cdr (assoc name (eglot-lsp-settings--registry))) :filetypes))))
 
 (defun eglot-lsp-settings--server-programs (servers)
   "Return `eglot-server-programs' entries for the installed SERVERS.

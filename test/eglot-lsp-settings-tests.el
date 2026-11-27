@@ -227,6 +227,22 @@ The directory has vim-lsp-settings/settings.json from the fixtures."
               (eglot-lsp-settings--installed-servers)
               (and (eglot-lsp-settings--executable "gopls") t))))))
 
+(defun eglot-lsp-settings-tests--installer-command (text)
+  "Return the installer command line for a script whose content is TEXT."
+  (let ((file (make-temp-file "eglot-lsp-settings-installer-")))
+    (unwind-protect
+        (progn
+          (with-temp-file file (insert text))
+          (cl-substitute 'script file (eglot-lsp-settings--installer-command file)
+                         :test #'equal))
+      (delete-file file))))
+
+(cort-deftest eglot-lsp-settings/installer-command
+  '((:equal (eglot-lsp-settings-tests--installer-command "#!/bin/sh\nset -e\n") '("sh" script))
+    (:equal (eglot-lsp-settings-tests--installer-command "#!/usr/bin/env bash\n") '("bash" script))
+    (:equal (eglot-lsp-settings-tests--installer-command "#!/bin/bash -e\n") '("bash" "-e" script))
+    (:equal (eglot-lsp-settings-tests--installer-command "set -e\n") '("sh" script))))
+
 (cort-deftest eglot-lsp-settings/install
   '((:equal (eglot-lsp-settings-tests--failed-then-ok)
             '(nil (nil nil) t t ("gopls") t))))
