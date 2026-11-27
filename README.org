@@ -17,7 +17,8 @@
 
 * Requirements
 
-- Emacs 29.1 or later (Eglot is built in)
+- Emacs 31.1 or later (Eglot is built in)
+- [[https://github.com/conao3/vow.el][vow]], for the background fetches and installs
 - =git= and =curl=, to fetch vim-lsp-settings and mason-registry
 - =unzip=, to unpack mason-registry
 - The tools each server needs to install (for example =go= for gopls, =npm= for pyright, =cargo= for servers built with cargo).  The install stops with a message when one is missing.
@@ -25,10 +26,21 @@
 
 * Installation
 
-Install it from GitHub with =package-vc-install= (Emacs 29.1 or later).  It is also listed on [[https://elispore.conao3.com][Elispore]].
+Install vow and eglot-lsp-settings from GitHub with =package-vc-install=.  eglot-lsp-settings is also listed on [[https://elispore.conao3.com][Elispore]].
 
 #+begin_src emacs-lisp
+(package-vc-install "https://github.com/conao3/vow.el")
 (package-vc-install "https://github.com/conao3/eglot-lsp-settings.el")
+#+end_src
+
+With leaf:
+
+#+begin_src emacs-lisp
+(leaf vow :vc (:url "https://github.com/conao3/vow.el"))
+(leaf eglot-lsp-settings
+  :vc (:url "https://github.com/conao3/eglot-lsp-settings.el")
+  :custom ((eglot-lsp-settings-ensure-servers . '("gopls" "mason:pyright")))
+  :config (eglot-lsp-settings-setup))
 #+end_src
 
 Then add this to your init file:
@@ -66,7 +78,7 @@ A name without a prefix that only the other source has is installed from that so
 | =eglot-lsp-settings-update-registry=     | =git pull= vim-lsp-settings and download mason-registry again                           |
 | =eglot-lsp-settings-list-servers=        | Show the servers of both sources, whether each is installed, and whether it has settings |
 
-The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default); a source you decline is left out.  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.  This fetch runs while Emacs starts, so the first startup with =ensure= takes a few seconds longer.
+The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default); a source you decline is left out.  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.  The fetches and installs of =ensure= run in the background, so they do not delay startup; when every listed server is installed, =ensure= fetches nothing.
 
 Installs run in the background one at a time and write their output to the =*eglot-lsp-settings*= buffer.  An install that fails leaves nothing behind, so you can run it again; when a reinstall by =update-server= fails, the previous install is kept.  A server you uninstall is installed again at the next startup while it is in =eglot-lsp-settings-ensure-servers=.
 
@@ -88,9 +100,11 @@ Prebuilt binaries (GitHub release assets, and the downloads of some vim-lsp-sett
 
 - It adds each installed server's directory to =exec-path= and =PATH=.
 - It adds an entry for each installed server to the front of =eglot-server-programs=.  The entry starts the server from its install directory with the arguments and initialization options of the settings below.  When two installed servers handle the same major mode, the entry uses =eglot-alternatives=, and Eglot asks which one to start.  Set =eglot-lsp-settings-register-servers= to nil to keep =eglot-server-programs= unchanged.
-- When =eglot-workspace-configuration= has no default value, it sets the default to =eglot-lsp-settings-workspace-configuration=, which returns the workspace settings for the running server.  A value from =.dir-locals.el= replaces it.  Set =eglot-lsp-settings-supply-workspace-configuration= to nil to turn this off.
+- When =eglot-workspace-configuration= has no default value, it sets the default to =eglot-lsp-settings-workspace-configuration=, which returns the workspace settings for the running server.  A plist set in =.dir-locals.el= is merged on top of these settings, so the keys it leaves out keep their supplied values.  Set =eglot-lsp-settings-supply-workspace-configuration= to nil to turn both off.
 
 Languages are written as Vim filetypes.  A filetype =FT= maps to the major modes =FT-mode= and =FT-ts-mode=, plus the modes in =eglot-lsp-settings-filetype-modes= for filetypes whose modes are named differently (for example =cpp= is =c++-mode= and =c++-ts-mode=).  Add to that option when a server does not start in your major mode.  The filetype is also sent to the server as the language ID.
+
+For a file on a remote host (TRAMP), the entry starts the program of the same name on that host, so the server has to be installed there.
 
 Servers that run for any file (typos-lsp, efm-langserver, copilot-language-server and others) get no entry.  To use one, run =C-u M-x eglot= and enter the server name; its directory is on =exec-path=.
 
@@ -105,7 +119,7 @@ The settings come from two generated files:
 
 Only values written as plain literals are taken.  Values that vim-lsp-settings or nvim-lspconfig compute when the server starts are not included, for example the JSON schema maps of yaml-language-server and vscode-json-language-server.
 
-Tested end to end on Linux with Emacs 29.1 and 31.1 in CI: typos-lsp (install only), gopls from vim-lsp-settings and pyright from mason-registry (install, start with Eglot, and receive the initialization options and workspace settings).
+Tested end to end on Linux with Emacs 31.1 in CI: typos-lsp (install and start), gopls from vim-lsp-settings and pyright from mason-registry (install, start with Eglot, and receive the initialization options and workspace settings).
 
 * Security
 
@@ -147,6 +161,7 @@ export PATH="$HOME/.keg/bin:$PATH"
 | =make check= | Run package-lint, byte-compile, checkdoc and the unit tests                      |
 | =make test=  | Run the unit tests                                                               |
 | =make e2e=   | Fetch both registries, install typos-lsp, gopls and pyright, and start them      |
+| =make deps=  | Install vow from GitHub into =.keg=                                               |
 | =make data=  | Regenerate =eglot-lsp-settings-data.el= and =eglot-lsp-settings-lspconfig-data.el= |
 
 Without keg, run the unit tests with [[https://github.com/conao3/cort.el][cort]] and [[https://github.com/rejeep/ansi.el][ansi]] on the load path:
@@ -165,7 +180,7 @@ make data VIM_LSP_SETTINGS=~/ghq/github.com/mattn/vim-lsp-settings \
           NVIM_LSPCONFIG=~/ghq/github.com/neovim/nvim-lspconfig
 #+end_src
 
-=make data= prints how many values it extracted and every setting it could not extract.  Commit the regenerated files; their headers record the commits they were made from.
+=make data= prints how many values it extracted and every setting it could not extract.  Commit the regenerated files; their headers record the commits they were made from.  The workflow =.github/workflows/update-data.yml= does the same every Monday: it regenerates the files from the latest vim-lsp-settings and nvim-lspconfig, and when they changed and =make check= passes, it commits and pushes them.
 
 * License
 
