@@ -7,16 +7,21 @@
 
 * Overview
 
-*eglot-lsp-settings* installs language servers for [[https://www.gnu.org/software/emacs/manual/html_node/eglot/][Eglot]] with the installers of [[https://github.com/mattn/vim-lsp-settings][vim-lsp-settings]], and registers them in Eglot together with the server settings vim-lsp-settings ships (initialization options, workspace settings, and the languages each server handles).
+*eglot-lsp-settings* installs language servers for [[https://www.gnu.org/software/emacs/manual/html_node/eglot/][Eglot]] and tells Eglot how to start them.
 
-[[https://github.com/mason-org/mason.el][mason.el]] installs servers and puts them on your =PATH=. eglot-lsp-settings also tells Eglot how to start each installed server, so =M-x eglot= finds it and starts it with the settings vim-lsp-settings uses.
+- Servers come from two install sources: the installers of [[https://github.com/mattn/vim-lsp-settings][vim-lsp-settings]], and the package definitions of [[https://github.com/mason-org/mason-registry][mason-registry]] (the registry that mason.nvim and mason.el use).
+- Each installed server gets an entry in =eglot-server-programs= with its start arguments, initialization options and major modes, and its workspace settings are supplied to Eglot.  The settings come from vim-lsp-settings and [[https://github.com/neovim/nvim-lspconfig][nvim-lspconfig]].
+- =eglot-lsp-settings-ensure-servers= lists the servers you want, and they are installed at startup when missing, so an init file brings the same servers to a new machine.
+
+[[https://github.com/mason-org/mason.el][mason.el]] installs the packages of mason-registry and puts them on your =PATH=.  eglot-lsp-settings installs language servers from mason-registry too, and also registers them in Eglot with their settings, so =M-x eglot= starts them without more configuration.
 
 * Requirements
 
 - Emacs 29.1 or later (Eglot is built in)
-- =git=, to clone vim-lsp-settings
-- The tools each server's installer needs (for example =go= for gopls, =npm= for typescript-language-server). The installer stops with a message when one is missing.
-- Linux or macOS. On Windows the =.cmd= installers of vim-lsp-settings are used, but this is not tested.
+- =git= and =curl=, to fetch vim-lsp-settings and mason-registry
+- =unzip=, to unpack mason-registry
+- The tools each server needs to install (for example =go= for gopls, =npm= for pyright, =cargo= for servers built with cargo).  The install stops with a message when one is missing.
+- Linux or macOS.  On Windows the =.cmd= installers of vim-lsp-settings are used, but this is not tested.
 
 * Installation
 
@@ -30,58 +35,88 @@ Then add this to your init file:
 
 #+begin_src emacs-lisp
 (require 'eglot-lsp-settings)
+(setq eglot-lsp-settings-ensure-servers '("gopls" "mason:pyright"))
 (eglot-lsp-settings-setup)
 #+end_src
 
 * Usage
 
-1. Run =M-x eglot-lsp-settings-install-server= and choose a server.  The first time, it asks whether to clone vim-lsp-settings into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default).  The installer output appears in the =*eglot-lsp-settings*= buffer.
-2. When the installer finishes, the server is ready.  Open a file of that language and run =M-x eglot=.  After restarting Emacs, =(eglot-lsp-settings-setup)= in your init file makes the installed servers available again.
+** Server names
 
-Other commands:
+A server name is the name the install source uses, optionally with a source prefix:
 
-| Command                                 | What it does                                                                 |
-|-----------------------------------------+------------------------------------------------------------------------------|
-| =eglot-lsp-settings-list-servers=       | Show all servers, whether each is installed, and whether it has settings     |
-| =eglot-lsp-settings-uninstall-server=   | Delete an installed server                                                   |
-| =eglot-lsp-settings-update-registry=    | Run =git pull= in the vim-lsp-settings clone to get new and updated installers |
-| =eglot-lsp-settings-setup=              | Add the installed servers to =exec-path= and =eglot-server-programs= again  |
+| Name                       | Installed from                                     |
+|----------------------------+----------------------------------------------------|
+| =gopls=                    | =eglot-lsp-settings-default-source= (vim-lsp-settings by default) |
+| =vim-lsp-settings:gopls=   | the gopls installer of vim-lsp-settings            |
+| =mason:pyright=            | the pyright package of mason-registry              |
 
-An installation that fails leaves nothing behind, so you can run the install command again.
+A name without a prefix that only the other source has is installed from that source.  The two sources sometimes name the same server differently (vim-lsp-settings calls pyright =pyright-langserver=).
+
+** Commands
+
+| Command                                  | What it does                                                                             |
+|------------------------------------------+------------------------------------------------------------------------------------------|
+| =eglot-lsp-settings-setup=               | Add the installed servers to =exec-path= and =eglot-server-programs=, then run =ensure= |
+| =eglot-lsp-settings-ensure=              | Install the servers of =eglot-lsp-settings-ensure-servers= that are missing             |
+| =eglot-lsp-settings-install-server=      | Install a server                                                                         |
+| =eglot-lsp-settings-uninstall-server=    | Delete an installed server                                                               |
+| =eglot-lsp-settings-update-server=       | Reinstall a server when a newer version or installer exists (=C-u= reinstalls anyway)   |
+| =eglot-lsp-settings-update-all-servers=  | Reinstall every server that has a newer version or installer                            |
+| =eglot-lsp-settings-update-registry=     | =git pull= vim-lsp-settings and download mason-registry again                           |
+| =eglot-lsp-settings-list-servers=        | Show the servers of both sources, whether each is installed, and whether it has settings |
+
+The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default).  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.
+
+Installs run in the background one at a time and write their output to the =*eglot-lsp-settings*= buffer.  An install that fails leaves nothing behind, so you can run it again.  A server you uninstall is installed again at the next startup while it is in =eglot-lsp-settings-ensure-servers=.
+
+=update-server= compares the installed version with the version in mason-registry, and for vim-lsp-settings the installer script with the one used to install.  Run =update-registry= first to get new versions.
+
+** What mason-registry packages can be installed
+
+Packages of the categories LSP whose source is =npm=, =pypi=, =cargo=, =golang=, =gem= or a GitHub release asset.  With the mason-registry of 2026-11-27, 284 of its 336 language servers can be installed on Linux x86-64.  The others are built from source, have no release asset for the platform, or use another source (=generic=, =openvsx=, =nuget=, =luarocks=, =opam=, =composer=); installing them stops with a message.
+
+Prebuilt binaries from GitHub releases are dynamically linked for common Linux distributions and do not start on NixOS without extra setup.
 
 * How servers are registered
 
 =eglot-lsp-settings-setup= does three things:
 
 - It adds each installed server's directory to =exec-path= and =PATH=.
-- It adds an entry for each installed server to the front of =eglot-server-programs=.  The entry starts the server from its install directory with the arguments and initialization options from vim-lsp-settings.  When two installed servers handle the same major mode, the entry uses =eglot-alternatives=, and Eglot asks which one to start.  Set =eglot-lsp-settings-register-servers= to nil to keep =eglot-server-programs= unchanged.
-- When =eglot-workspace-configuration= has no default value, it sets the default to =eglot-lsp-settings-workspace-configuration=, which returns the workspace settings vim-lsp-settings has for the running server.  A value from =.dir-locals.el= replaces it.  Set =eglot-lsp-settings-supply-workspace-configuration= to nil to turn this off.
+- It adds an entry for each installed server to the front of =eglot-server-programs=.  The entry starts the server from its install directory with the arguments and initialization options of the settings below.  When two installed servers handle the same major mode, the entry uses =eglot-alternatives=, and Eglot asks which one to start.  Set =eglot-lsp-settings-register-servers= to nil to keep =eglot-server-programs= unchanged.
+- When =eglot-workspace-configuration= has no default value, it sets the default to =eglot-lsp-settings-workspace-configuration=, which returns the workspace settings for the running server.  A value from =.dir-locals.el= replaces it.  Set =eglot-lsp-settings-supply-workspace-configuration= to nil to turn this off.
 
-vim-lsp-settings lists the languages of a server as Vim filetypes.  A filetype =FT= maps to the major modes =FT-mode= and =FT-ts-mode=, plus the modes in =eglot-lsp-settings-filetype-modes= for filetypes whose modes are named differently (for example =cpp= is =c++-mode= and =c++-ts-mode=).  Add to that option when a server does not start in your major mode.  The filetype is also sent to the server as the language ID.
+Languages are written as Vim filetypes.  A filetype =FT= maps to the major modes =FT-mode= and =FT-ts-mode=, plus the modes in =eglot-lsp-settings-filetype-modes= for filetypes whose modes are named differently (for example =cpp= is =c++-mode= and =c++-ts-mode=).  Add to that option when a server does not start in your major mode.  The filetype is also sent to the server as the language ID.
 
-Servers that vim-lsp-settings runs for any file (typos-lsp, efm-langserver, copilot-language-server and others) get no entry.  To use one, run =C-u M-x eglot= and enter the server name; its directory is on =exec-path=.
+Servers that run for any file (typos-lsp, efm-langserver, copilot-language-server and others) get no entry.  To use one, run =C-u M-x eglot= and enter the server name; its directory is on =exec-path=.
 
 * Server settings
 
-The settings come from =eglot-lsp-settings-data.el=, which =tools/extract-settings.el= generates from the =settings/*.vim= files of vim-lsp-settings.  It takes only the values that are plain Vim literals.  Values that vim-lsp-settings computes when the server starts are not included, for example the JSON schema maps of yaml-language-server and vscode-json-language-server.
+The settings of a server are its start command and arguments, its filetypes, its initialization options and its workspace settings.  Each one is taken from vim-lsp-settings when vim-lsp-settings has it, and from nvim-lspconfig otherwise.  A server installed from mason-registry is matched to nvim-lspconfig by the =neovim.lspconfig= name of its package, and to vim-lsp-settings by the start command.  A server installed from vim-lsp-settings is matched to nvim-lspconfig by the start command.
 
-Settings in the current data file:
+The settings come from two generated files:
 
-- Initialization options for 36 servers, including gopls, rust-analyzer and typescript-language-server
-- Workspace settings for 11 servers, including pyright-langserver and basedpyright-langserver
-- Start arguments for 145 servers
+- =eglot-lsp-settings-data.el=, which =tools/extract-settings.el= makes from the =settings/*.vim= files of vim-lsp-settings: initialization options for 36 servers, workspace settings for 11, start arguments for 145.
+- =eglot-lsp-settings-lspconfig-data.el=, which =tools/extract-lspconfig.el= makes from the =lsp/*.lua= files of nvim-lspconfig: start commands for 381 servers, filetypes for 407, initialization options for 35, workspace settings for 46.
 
-Tested end to end on Linux with Emacs 29.1 and 31.1 in CI: typos-lsp (install only), and gopls (install, start with Eglot, and receive the initialization options).
+Only values written as plain literals are taken.  Values that vim-lsp-settings or nvim-lspconfig compute when the server starts are not included, for example the JSON schema maps of yaml-language-server and vscode-json-language-server.
+
+Tested end to end on Linux with Emacs 29.1 and 31.1 in CI: typos-lsp (install only), gopls from vim-lsp-settings and pyright from mason-registry (install, start with Eglot, and receive the initialization options and workspace settings).
 
 * Security
 
-The installers are shell scripts from vim-lsp-settings.  They download programs from the network and run them as your user.  eglot-lsp-settings clones vim-lsp-settings over HTTPS from =eglot-lsp-settings-repository-url= and does not verify signatures, because vim-lsp-settings does not sign its commits.  Before installing, the output buffer shows the path of the installer script that runs, so you can read it first.
+The installers of vim-lsp-settings are shell scripts, and mason-registry packages are installed with =npm=, =pip=, =cargo=, =go=, =gem= or by downloading release assets.  All of them download programs from the network and run them as your user.
+
+vim-lsp-settings is cloned over HTTPS from =eglot-lsp-settings-repository-url=; its commits are not signed, so they are not verified.  The registry file of mason-registry is checked against the SHA-256 in the =checksums.txt= of the same release.  The downloaded servers themselves are not checked against a checksum.  Before each install, the output buffer shows the installer script or package URL and every command it runs.
 
 * Configuration
 
 #+begin_src emacs-lisp
-;; Where vim-lsp-settings and the servers are kept
+;; Where the registries and the servers are kept
 (setq eglot-lsp-settings-dir (expand-file-name "~/.local/share/eglot-lsp-settings"))
+
+;; Install names without a prefix from mason-registry
+(setq eglot-lsp-settings-default-source 'mason)
 
 ;; Install servers, but do not add them to `eglot-server-programs'
 (setq eglot-lsp-settings-register-servers nil)
@@ -103,12 +138,12 @@ git clone --depth 1 https://github.com/conao3/keg.el ~/.keg
 export PATH="$HOME/.keg/bin:$PATH"
 #+end_src
 
-| Command      | What it does                                                         |
-|--------------+----------------------------------------------------------------------|
-| =make check= | Run package-lint, byte-compile, checkdoc and the unit tests          |
-| =make test=  | Run the unit tests                                                   |
-| =make e2e=   | Clone vim-lsp-settings, install typos-lsp and gopls, and start gopls |
-| =make data=  | Regenerate =eglot-lsp-settings-data.el=                              |
+| Command      | What it does                                                                     |
+|--------------+----------------------------------------------------------------------------------|
+| =make check= | Run package-lint, byte-compile, checkdoc and the unit tests                      |
+| =make test=  | Run the unit tests                                                               |
+| =make e2e=   | Fetch both registries, install typos-lsp, gopls and pyright, and start them      |
+| =make data=  | Regenerate =eglot-lsp-settings-data.el= and =eglot-lsp-settings-lspconfig-data.el= |
 
 Without keg, run the unit tests with [[https://github.com/conao3/cort.el][cort]] and [[https://github.com/rejeep/ansi.el][ansi]] on the load path:
 
@@ -121,16 +156,20 @@ emacs -Q --batch -L . -L path/to/cort.el -L path/to/ansi.el \
 
 #+begin_src shell
 git -C ~/ghq/github.com/mattn/vim-lsp-settings pull
-make data VIM_LSP_SETTINGS=~/ghq/github.com/mattn/vim-lsp-settings
+git -C ~/ghq/github.com/neovim/nvim-lspconfig pull
+make data VIM_LSP_SETTINGS=~/ghq/github.com/mattn/vim-lsp-settings \
+          NVIM_LSPCONFIG=~/ghq/github.com/neovim/nvim-lspconfig
 #+end_src
 
-=make data= prints how many values it extracted and every setting it could not extract.  Commit the regenerated =eglot-lsp-settings-data.el=; its header records the vim-lsp-settings commit it was made from.
+=make data= prints how many values it extracted and every setting it could not extract.  Commit the regenerated files; their headers record the commits they were made from.
 
 * License
 
 GPL-3.0.  See [[https://github.com/conao3/eglot-lsp-settings.el/blob/master/LICENSE][LICENSE]].
 
-=eglot-lsp-settings-data.el= and the files under =test/fixtures/= are derived from vim-lsp-settings, Copyright (c) 2019 Yasuhiro Matsumoto, under the MIT License.  See [[https://github.com/conao3/eglot-lsp-settings.el/blob/master/LICENSE.vim-lsp-settings][LICENSE.vim-lsp-settings]].
+- =eglot-lsp-settings-data.el= and =test/fixtures/settings*= are derived from vim-lsp-settings, Copyright (c) 2019 Yasuhiro Matsumoto, under the MIT License.  See [[https://github.com/conao3/eglot-lsp-settings.el/blob/master/LICENSE.vim-lsp-settings][LICENSE.vim-lsp-settings]].
+- =eglot-lsp-settings-lspconfig-data.el= and =test/fixtures/lspconfig/= are derived from nvim-lspconfig under the Apache License 2.0.  See [[https://github.com/conao3/eglot-lsp-settings.el/blob/master/LICENSE.nvim-lspconfig][LICENSE.nvim-lspconfig]].
+- =test/fixtures/mason-registry.json= is a part of the registry of mason-registry under the Apache License 2.0.  See [[https://github.com/conao3/eglot-lsp-settings.el/blob/master/LICENSE.mason-registry][LICENSE.mason-registry]].
 
 * Author
 
