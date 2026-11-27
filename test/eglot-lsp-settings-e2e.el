@@ -76,16 +76,17 @@
             (go-mode)
             (apply #'eglot (eglot--guess-contact))
             (let* ((server (eglot-current-server))
-                   (matcher (plist-get (plist-get (eglot--saved-initargs server)
-                                                  :initializationOptions)
-                                       :matcher)))
+                   (result (list (plist-get (plist-get (eglot--saved-initargs server)
+                                                       :initializationOptions)
+                                            :matcher)
+                                 (eglot-lsp-settings--server-name server))))
               (ignore-errors (eglot-shutdown server nil 5))
               (ignore-errors (delete-process (jsonrpc--process server)))
-              matcher))
+              result))
         (delete-directory project t)))))
 
 (cort-deftest eglot-lsp-settings-e2e/install
   '((:equal (eglot-lsp-settings-e2e--typos-lsp) '(t t t))
-    (:member (eglot-lsp-settings-e2e--gopls) '("fuzzy" skipped))))
+    (:member (eglot-lsp-settings-e2e--gopls) '(("fuzzy" "gopls") skipped))))
 
 ;;; eglot-lsp-settings-e2e.el ends here
