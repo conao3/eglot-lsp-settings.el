@@ -787,7 +787,7 @@ PURL is the parsed package URL of the package installed into DIR."
                           (mapcar (lambda (out) (expand-file-name "lib" out)) (cdr outs))))))))
 
 (defun eglot-lsp-settings--elf-p (file)
-  "Return non-nil if FILE is a regular file that starts with the ELF magic."
+  "Return non-nil if FILE is a regular file beginning with the ELF magic."
   (and (file-regular-p file)
        (not (file-symlink-p file))
        (with-temp-buffer
