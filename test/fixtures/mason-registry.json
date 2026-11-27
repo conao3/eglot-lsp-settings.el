@@ -1,0 +1,325 @@
+[
+  {
+    "name": "gopls",
+    "description": "gopls (pronounced \"Go please\") is the official Go language server developed by the Go team. It provides IDE features\nto any LSP-compatible editor.\n",
+    "homepage": "https://pkg.go.dev/golang.org/x/tools/gopls",
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "languages": [
+      "Go"
+    ],
+    "categories": [
+      "LSP"
+    ],
+    "source": {
+      "id": "pkg:golang/golang.org/x/tools/gopls@v0.24.0"
+    },
+    "bin": {
+      "gopls": "golang:gopls"
+    },
+    "neovim": {
+      "lspconfig": "gopls"
+    }
+  },
+  {
+    "name": "lua-language-server",
+    "description": "A language server that offers Lua language support - programmed in Lua.",
+    "homepage": "https://github.com/LuaLS/lua-language-server",
+    "licenses": [
+      "MIT"
+    ],
+    "languages": [
+      "Lua"
+    ],
+    "categories": [
+      "LSP"
+    ],
+    "source": {
+      "id": "pkg:github/LuaLS/lua-language-server@3.19.2",
+      "asset": [
+        {
+          "target": "darwin_arm64",
+          "file": "lua-language-server-{{version}}-darwin-arm64.tar.gz:libexec/",
+          "bin": "exec:libexec/bin/lua-language-server"
+        },
+        {
+          "target": "darwin_x64",
+          "file": "lua-language-server-{{version}}-darwin-x64.tar.gz:libexec/",
+          "bin": "exec:libexec/bin/lua-language-server"
+        },
+        {
+          "target": "linux_arm64_gnu",
+          "file": "lua-language-server-{{version}}-linux-arm64.tar.gz:libexec/",
+          "bin": "exec:libexec/bin/lua-language-server"
+        },
+        {
+          "target": "linux_x64_gnu",
+          "file": "lua-language-server-{{version}}-linux-x64.tar.gz:libexec/",
+          "bin": "exec:libexec/bin/lua-language-server"
+        },
+        {
+          "target": "win_x64",
+          "file": "lua-language-server-{{version}}-win32-x64.zip",
+          "bin": "bin/lua-language-server.exe"
+        }
+      ],
+      "version_overrides": [
+        {
+          "constraint": "semver:<=3.15.0",
+          "id": "pkg:github/LuaLS/lua-language-server@3.19.2",
+          "asset": [
+            {
+              "target": "darwin_arm64",
+              "file": "lua-language-server-{{version}}-darwin-arm64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "darwin_x64",
+              "file": "lua-language-server-{{version}}-darwin-x64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_arm64_gnu",
+              "file": "lua-language-server-{{version}}-linux-arm64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_x64_gnu",
+              "file": "lua-language-server-{{version}}-linux-x64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_x64_musl",
+              "file": "lua-language-server-{{version}}-linux-x64-musl.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "win_x64",
+              "file": "lua-language-server-{{version}}-win32-x64.zip",
+              "bin": "bin/lua-language-server.exe"
+            }
+          ]
+        },
+        {
+          "constraint": "semver:<=3.8.3",
+          "id": "pkg:github/LuaLS/lua-language-server@3.8.3",
+          "asset": [
+            {
+              "target": "darwin_arm64",
+              "file": "lua-language-server-{{version}}-darwin-arm64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "darwin_x64",
+              "file": "lua-language-server-{{version}}-darwin-x64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_x64_gnu",
+              "file": "lua-language-server-{{version}}-linux-x64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_x64_musl",
+              "file": "lua-language-server-{{version}}-linux-x64-musl.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "win_x64",
+              "file": "lua-language-server-{{version}}-win32-x64.zip",
+              "bin": "bin/lua-language-server.exe"
+            }
+          ]
+        },
+        {
+          "constraint": "semver:<=3.7.4",
+          "id": "pkg:github/LuaLS/lua-language-server@3.7.4",
+          "asset": [
+            {
+              "target": "darwin_arm64",
+              "file": "lua-language-server-{{version}}-darwin-arm64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "darwin_x64",
+              "file": "lua-language-server-{{version}}-darwin-x64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_arm64_gnu",
+              "file": "lua-language-server-{{version}}-linux-arm64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_x64_gnu",
+              "file": "lua-language-server-{{version}}-linux-x64.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "linux_x64_musl",
+              "file": "lua-language-server-{{version}}-linux-x64-musl.tar.gz:libexec/",
+              "bin": "exec:libexec/bin/lua-language-server"
+            },
+            {
+              "target": "win_x64",
+              "file": "lua-language-server-{{version}}-win32-x64.zip",
+              "bin": "bin/lua-language-server.exe"
+            }
+          ]
+        }
+      ]
+    },
+    "schemas": {
+      "lsp": "vscode:https://raw.githubusercontent.com/LuaLS/vscode-lua/master/package.json"
+    },
+    "bin": {
+      "lua-language-server": "{{source.asset.bin}}"
+    },
+    "neovim": {
+      "lspconfig": "lua_ls"
+    }
+  },
+  {
+    "name": "pyright",
+    "description": "Static type checker for Python.",
+    "homepage": "https://github.com/microsoft/pyright",
+    "licenses": [
+      "MIT"
+    ],
+    "languages": [
+      "Python"
+    ],
+    "categories": [
+      "LSP"
+    ],
+    "source": {
+      "id": "pkg:npm/pyright@1.1.414"
+    },
+    "schemas": {
+      "lsp": "vscode:https://raw.githubusercontent.com/microsoft/pyright/{{version}}/packages/vscode-pyright/package.json"
+    },
+    "bin": {
+      "pyright": "npm:pyright",
+      "pyright-langserver": "npm:pyright-langserver"
+    },
+    "neovim": {
+      "lspconfig": "pyright"
+    }
+  },
+  {
+    "name": "rubocop",
+    "description": "The Ruby Linter/Formatter that Serves and Protects.",
+    "homepage": "https://rubocop.org",
+    "licenses": [
+      "MIT"
+    ],
+    "languages": [
+      "Ruby"
+    ],
+    "categories": [
+      "Formatter",
+      "Linter",
+      "LSP"
+    ],
+    "source": {
+      "id": "pkg:gem/rubocop@1.93.0"
+    },
+    "bin": {
+      "rubocop": "gem:rubocop"
+    },
+    "neovim": {
+      "lspconfig": "rubocop"
+    }
+  },
+  {
+    "name": "rust-analyzer",
+    "description": "rust-analyzer is an implementation of the Language Server Protocol for the\nRust programming language. It provides features like completion and goto\ndefinition for many code editors, including VS Code, Emacs and Vim.\n",
+    "homepage": "https://github.com/rust-lang/rust-analyzer",
+    "licenses": [
+      "Apache-2.0",
+      "MIT"
+    ],
+    "languages": [
+      "Rust"
+    ],
+    "categories": [
+      "LSP"
+    ],
+    "source": {
+      "id": "pkg:github/rust-lang/rust-analyzer@2026-11-23",
+      "asset": [
+        {
+          "target": "linux_x64_gnu",
+          "file": "rust-analyzer-x86_64-unknown-linux-gnu.gz",
+          "bin": "rust-analyzer-x86_64-unknown-linux-gnu"
+        },
+        {
+          "target": "linux_arm64_gnu",
+          "file": "rust-analyzer-aarch64-unknown-linux-gnu.gz",
+          "bin": "rust-analyzer-aarch64-unknown-linux-gnu"
+        },
+        {
+          "target": "linux_x64_musl",
+          "file": "rust-analyzer-x86_64-unknown-linux-musl.gz",
+          "bin": "rust-analyzer-x86_64-unknown-linux-musl"
+        },
+        {
+          "target": "darwin_x64",
+          "file": "rust-analyzer-x86_64-apple-darwin.gz",
+          "bin": "rust-analyzer-x86_64-apple-darwin"
+        },
+        {
+          "target": "darwin_arm64",
+          "file": "rust-analyzer-aarch64-apple-darwin.gz",
+          "bin": "rust-analyzer-aarch64-apple-darwin"
+        },
+        {
+          "target": "win_x64",
+          "file": "rust-analyzer-x86_64-pc-windows-msvc.zip",
+          "bin": "rust-analyzer.exe"
+        },
+        {
+          "target": "win_arm64",
+          "file": "rust-analyzer-aarch64-pc-windows-msvc.zip",
+          "bin": "rust-analyzer.exe"
+        }
+      ]
+    },
+    "schemas": {
+      "lsp": "vscode:https://raw.githubusercontent.com/rust-analyzer/rust-analyzer/{{version}}/editors/code/package.json"
+    },
+    "bin": {
+      "rust-analyzer": "{{source.asset.bin}}"
+    },
+    "neovim": {
+      "lspconfig": "rust_analyzer"
+    }
+  },
+  {
+    "name": "solargraph",
+    "description": "Solargraph is a Ruby gem that provides intellisense features through the language server protocol.",
+    "homepage": "https://solargraph.org",
+    "licenses": [
+      "MIT"
+    ],
+    "languages": [
+      "Ruby"
+    ],
+    "categories": [
+      "LSP"
+    ],
+    "source": {
+      "id": "pkg:gem/solargraph@0.62.2"
+    },
+    "schemas": {
+      "lsp": "vscode:https://raw.githubusercontent.com/castwide/vscode-solargraph/master/package.json"
+    },
+    "bin": {
+      "solargraph": "gem:solargraph"
+    },
+    "neovim": {
+      "lspconfig": "solargraph"
+    }
+  }
+]

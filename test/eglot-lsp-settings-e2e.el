@@ -20,9 +20,11 @@
 
 ;;; Commentary:
 
-;; Clone vim-lsp-settings, install typos-lsp and gopls with their
-;; installers, and start gopls with Eglot.  These tests use the
-;; network, and the gopls test needs the `go' executable.
+;; Fetch vim-lsp-settings and mason-registry, install typos-lsp and
+;; gopls with the installers of vim-lsp-settings and pyright from
+;; mason-registry, and start gopls and pyright with Eglot.  These tests
+;; use the network; the gopls test needs `go' and the pyright test
+;; needs `npm'.
 
 ;;; Code:
 
@@ -40,13 +42,15 @@
   (define-derived-mode go-mode prog-mode "Go"
     "Stand-in major mode for Go."))
 
-(defun eglot-lsp-settings-e2e--install (name)
-  "Install server NAME and return non-nil on success."
-  (unless (file-exists-p (expand-file-name "settings.json" (eglot-lsp-settings--repository-dir)))
-    (eglot-lsp-settings--clone-repository))
+(unless (fboundp 'python-mode)
+  (require 'python))
+
+(defun eglot-lsp-settings-e2e--install (spec)
+  "Install server SPEC and return non-nil on success."
+  (eglot-lsp-settings--prepare (car (eglot-lsp-settings--parse-spec spec)) t)
   (let ((result 'pending))
-    (eglot-lsp-settings-install-server name (lambda (ok) (setq result ok)))
-    (with-timeout (600 (setq result 'timeout))
+    (eglot-lsp-settings-install-server spec (lambda (ok) (setq result ok)))
+    (with-timeout (900 (setq result 'timeout))
       (while (eq result 'pending)
         (accept-process-output nil 0.5)))
     (unless (eq result t)
@@ -54,39 +58,63 @@
         (princ (buffer-string))))
     result))
 
+(defun eglot-lsp-settings-e2e--start (file mode)
+  "Visit FILE in MODE, start Eglot, and return facts about the server.
+The facts are the initialization options, the installed server name
+and the workspace settings sent to the server."
+  (with-current-buffer (find-file-noselect file)
+    (funcall mode)
+    (let ((eglot-sync-connect t))
+      (apply #'eglot (eglot--guess-contact)))
+    (let* ((server (eglot-current-server))
+           (result (list (plist-get (eglot--saved-initargs server) :initializationOptions)
+                         (eglot-lsp-settings--server-name server)
+                         (eglot--workspace-configuration-plist server))))
+      (ignore-errors (eglot-shutdown server nil 5))
+      (ignore-errors (delete-process (jsonrpc--process server)))
+      result)))
+
 (defun eglot-lsp-settings-e2e--typos-lsp ()
-  "Install typos-lsp and return facts about it."
+  "Install typos-lsp from vim-lsp-settings and return facts about it."
   (list (eglot-lsp-settings-e2e--install "typos-lsp")
         (equal (executable-find "typos-lsp")
-               (expand-file-name "typos-lsp" (eglot-lsp-settings--server-dir "typos-lsp")))
+               (expand-file-name "typos-lsp"
+                                 (eglot-lsp-settings--server-dir 'vim-lsp-settings "typos-lsp")))
         (file-executable-p (executable-find "typos-lsp"))))
 
 (defun eglot-lsp-settings-e2e--gopls ()
-  "Install gopls, start it with Eglot and return its initialization options."
+  "Install gopls from vim-lsp-settings, start it, and return facts about it."
   (if (not (executable-find "go"))
       'skipped
     (eglot-lsp-settings-e2e--install "gopls")
     (let* ((project (make-temp-file "eglot-lsp-settings-go-" t))
-           (default-directory (file-name-as-directory project))
-           (eglot-sync-connect t))
+           (default-directory (file-name-as-directory project)))
       (call-process "go" nil nil nil "mod" "init" "example.com/t")
       (with-temp-file "main.go" (insert "package main\n\nfunc main() {}\n"))
       (unwind-protect
-          (with-current-buffer (find-file-noselect (expand-file-name "main.go" project))
-            (go-mode)
-            (apply #'eglot (eglot--guess-contact))
-            (let* ((server (eglot-current-server))
-                   (result (list (plist-get (plist-get (eglot--saved-initargs server)
-                                                       :initializationOptions)
-                                            :matcher)
-                                 (eglot-lsp-settings--server-name server))))
-              (ignore-errors (eglot-shutdown server nil 5))
-              (ignore-errors (delete-process (jsonrpc--process server)))
-              result))
+          (let ((facts (eglot-lsp-settings-e2e--start (expand-file-name "main.go" project) 'go-mode)))
+            (list (plist-get (nth 0 facts) :matcher) (nth 1 facts)))
+        (delete-directory project t)))))
+
+(defun eglot-lsp-settings-e2e--pyright ()
+  "Install pyright from mason-registry, start it, and return facts about it."
+  (if (not (executable-find "npm"))
+      'skipped
+    (eglot-lsp-settings-e2e--install "mason:pyright")
+    (let* ((project (make-temp-file "eglot-lsp-settings-py-" t))
+           (default-directory (file-name-as-directory project)))
+      (with-temp-file "main.py" (insert "print(1)\n"))
+      (with-temp-file "pyproject.toml" (insert "[project]\nname = \"t\"\n"))
+      (unwind-protect
+          (let ((facts (eglot-lsp-settings-e2e--start (expand-file-name "main.py" project) 'python-mode)))
+            (list (nth 1 facts) (nth 2 facts)))
         (delete-directory project t)))))
 
 (cort-deftest eglot-lsp-settings-e2e/install
   '((:equal (eglot-lsp-settings-e2e--typos-lsp) '(t t t))
-    (:member (eglot-lsp-settings-e2e--gopls) '(("fuzzy" "gopls") skipped))))
+    (:member (eglot-lsp-settings-e2e--gopls) '(("fuzzy" (vim-lsp-settings . "gopls")) skipped))
+    (:member (eglot-lsp-settings-e2e--pyright)
+             '(((mason . "pyright") (:python (:analysis (:useLibraryCodeForTypes t))))
+               skipped))))
 
 ;;; eglot-lsp-settings-e2e.el ends here
