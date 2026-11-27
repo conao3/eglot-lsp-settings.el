@@ -57,7 +57,9 @@ An installation that fails leaves nothing behind, so you can run the install com
 - It adds an entry for each installed server to the front of =eglot-server-programs=.  The entry starts the server from its install directory with the arguments and initialization options from vim-lsp-settings.  When two installed servers handle the same major mode, the entry uses =eglot-alternatives=, and Eglot asks which one to start.  Set =eglot-lsp-settings-register-servers= to nil to keep =eglot-server-programs= unchanged.
 - When =eglot-workspace-configuration= has no default value, it sets the default to =eglot-lsp-settings-workspace-configuration=, which returns the workspace settings vim-lsp-settings has for the running server.  A value from =.dir-locals.el= replaces it.  Set =eglot-lsp-settings-supply-workspace-configuration= to nil to turn this off.
 
-vim-lsp-settings lists the languages of a server as Vim filetypes.  A filetype =FT= maps to the major modes =FT-mode= and =FT-ts-mode=, plus the modes in =eglot-lsp-settings-filetype-modes= for filetypes whose modes are named differently (for example =cpp= is =c++-mode= and =c++-ts-mode=).  Add to that option when a server does not start in your major mode.
+vim-lsp-settings lists the languages of a server as Vim filetypes.  A filetype =FT= maps to the major modes =FT-mode= and =FT-ts-mode=, plus the modes in =eglot-lsp-settings-filetype-modes= for filetypes whose modes are named differently (for example =cpp= is =c++-mode= and =c++-ts-mode=).  Add to that option when a server does not start in your major mode.  The filetype is also sent to the server as the language ID.
+
+Servers that vim-lsp-settings runs for any file (typos-lsp, efm-langserver, copilot-language-server and others) get no entry.  To use one, run =C-u M-x eglot= and enter the server name; its directory is on =exec-path=.
 
 * Server settings
 
