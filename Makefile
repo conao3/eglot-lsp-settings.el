@@ -41,7 +41,7 @@ help:
 ##############################
 
 deps:
-	$(EMACS) -Q --batch --eval "(progn (setq package-user-dir (expand-file-name (format \".keg/%s/elpa\" emacs-version))) (package-initialize) (unless (package-installed-p (quote vow)) (package-vc-install \"$(VOW_URL)\")))"
+	$(EMACS) -Q --batch --eval "(progn (setq user-emacs-directory (expand-file-name (format \".keg/%s/\" emacs-version)) package-user-dir (expand-file-name \"elpa\" user-emacs-directory)) (make-directory user-emacs-directory t) (package-initialize) (unless (package-installed-p (quote vow)) (package-vc-install \"$(VOW_URL)\")))"
 
 build: deps
 	keg build
