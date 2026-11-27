@@ -725,7 +725,7 @@ PURL is the parsed package URL of the package installed into DIR."
     ('mason (eglot-lsp-settings--mason-plan name))))
 
 (defun eglot-lsp-settings--enqueue (source name callback)
-  "Queue the install of NAME from SOURCE and start it when nothing runs.
+  "Queue the install of NAME from SOURCE and start it if the queue is idle.
 CALLBACK is called with non-nil on success and nil on failure."
   (unless (or (equal (cons source name) (and eglot-lsp-settings--current
                                              (plist-get eglot-lsp-settings--current :key)))
@@ -797,7 +797,7 @@ REASON describes a failure."
     (eglot-lsp-settings--next)))
 
 (defun eglot-lsp-settings--run-steps ()
-  "Run the remaining steps of the running install."
+  "Run what is left of the plan of the current install."
   (let* ((job eglot-lsp-settings--current)
          (steps (plist-get job :steps))
          (dir (plist-get job :dir)))
