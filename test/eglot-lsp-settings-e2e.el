@@ -75,10 +75,13 @@
           (with-current-buffer (find-file-noselect (expand-file-name "main.go" project))
             (go-mode)
             (apply #'eglot (eglot--guess-contact))
-            (let ((server (eglot-current-server)))
-              (prog1 (plist-get (plist-get (eglot--saved-initargs server) :initializationOptions)
-                                :matcher)
-                (eglot-shutdown server))))
+            (let* ((server (eglot-current-server))
+                   (matcher (plist-get (plist-get (eglot--saved-initargs server)
+                                                  :initializationOptions)
+                                       :matcher)))
+              (ignore-errors (eglot-shutdown server nil 5))
+              (ignore-errors (delete-process (jsonrpc--process server)))
+              matcher))
         (delete-directory project t)))))
 
 (cort-deftest eglot-lsp-settings-e2e/install
