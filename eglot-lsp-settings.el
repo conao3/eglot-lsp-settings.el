@@ -157,7 +157,7 @@ addition to the modes listed here."
   (expand-file-name "vim-lsp-settings" eglot-lsp-settings-dir))
 
 (defun eglot-lsp-settings--servers-dir ()
-  "Return the directory that holds the installed servers."
+  "Return the directory of the installed servers."
   (expand-file-name "servers" eglot-lsp-settings-dir))
 
 (defun eglot-lsp-settings--server-dir (name)
@@ -321,7 +321,7 @@ See `eglot-lsp-settings--registry' for the format."
 ;;; Install and uninstall
 
 (defun eglot-lsp-settings--installer-command (script)
-  "Return the command line that runs installer SCRIPT."
+  "Return the command line to run installer SCRIPT."
   (if (eq system-type 'windows-nt)
       (list "cmd.exe" "/c" script)
     (list "sh" script)))
@@ -517,7 +517,7 @@ Modes served by several servers get an `eglot-alternatives' contact."
               (nreverse groups)))))
 
 (defun eglot-lsp-settings--server-name (server)
-  "Return the name of the installed server that SERVER runs, or nil."
+  "Return the name of the installed server run by SERVER, or nil."
   (when-let* ((proc (ignore-errors (jsonrpc--process server)))
               (program (car (process-command proc)))
               (dir (file-name-directory (expand-file-name program))))
