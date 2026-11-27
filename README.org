@@ -76,7 +76,11 @@ Installs run in the background one at a time and write their output to the =*egl
 
 Packages of the category LSP whose source is =npm=, =pypi=, =cargo=, =golang=, =gem= or a GitHub release asset.  With the mason-registry of 2026-11-27, 283 of its 336 language servers have an install plan on Linux x86-64, and 235 of those have a known start command and languages, so they get an Eglot entry.  The others are built from source, have no release asset for the platform, or use another source (=generic=, =openvsx=, =nuget=, =luarocks=, =opam=, =composer=); installing them stops with a message.  Installs with npm, pypi, cargo, golang, gem and GitHub release assets (=.gz=, =.tar.gz= and =.zip=) have been run on Linux.
 
-Prebuilt binaries from GitHub releases are dynamically linked for common Linux distributions and do not start on NixOS without extra setup.
+** NixOS
+
+Prebuilt binaries (GitHub release assets, and the downloads of some vim-lsp-settings installers) are linked for common Linux distributions.  On NixOS, after each install, eglot-lsp-settings rewrites the executables under the server's directory whose interpreter is outside =/nix/store=: patchelf sets the dynamic linker of nixpkgs' glibc and adds the lib directories of glibc and of =eglot-lsp-settings-patch-elf-libraries= (libstdc++ and zlib by default) to the run path.  The output buffer lists every patched file.  Only the files of the installed server change; the system configuration stays as it is.
+
+=eglot-lsp-settings-patch-elf= controls this: =auto= (the default) patches when =/etc/NIXOS= exists, =t= always patches, and nil never patches.  Patching needs the =nix= command, which fetches patchelf and the libraries from nixpkgs.
 
 * How servers are registered
 
@@ -107,7 +111,7 @@ Tested end to end on Linux with Emacs 29.1 and 31.1 in CI: typos-lsp (install on
 
 The installers of vim-lsp-settings are shell scripts, and mason-registry packages are installed with =npm=, =pip=, =cargo=, =go=, =gem= or by downloading release assets.  All of them download programs from the network and run them as your user.
 
-vim-lsp-settings is cloned over HTTPS from =eglot-lsp-settings-repository-url=; its commits are not signed, so they are not verified.  The registry file of mason-registry is checked against the SHA-256 in the =checksums.txt= of the same release.  The downloaded servers themselves are not checked against a checksum.  Before each install, the output buffer shows the installer script or package URL and every command it runs.
+vim-lsp-settings is cloned over HTTPS from =eglot-lsp-settings-repository-url=; its commits are not signed, so they are not verified.  The registry file of mason-registry is checked against the SHA-256 in the =checksums.txt= of the same release.  The downloaded servers themselves are not checked against a checksum.  Before each install, the output buffer shows the installer script or package URL and every command it runs.  On NixOS it also lists every executable it patches.
 
 * Configuration
 
