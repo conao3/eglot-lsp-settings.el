@@ -368,7 +368,7 @@ Return the value the callback received."
                 'mason "pyright" "pyright-langserver" '(:lspconfig "pyright")))
           (program (expand-file-name "bin/pyright-langserver" dir)))
      (cl-letf (((symbol-function 'jsonrpc--process) (lambda (_) 'proc))
-               ((symbol-function 'process-command) (lambda (_) (list program "--stdio"))))
+               ((symbol-function 'process-command) (lambda (_) (list "emacs-lsp-booster" "--" program "--stdio"))))
        (list (eglot-lsp-settings--server-name 'server)
              (eglot-lsp-settings-workspace-configuration 'server))))))
 

@@ -3,7 +3,7 @@
 ;; Copyright (C) 2024-2026  Naoya Yamashita
 
 ;; Author: Naoya Yamashita <conao3@gmail.com>
-;; Version: 0.3.1
+;; Version: 0.3.2
 ;; Keywords: tools languages
 ;; Package-Requires: ((emacs "31.1") (vow "0.0.1"))
 ;; URL: https://github.com/conao3/eglot-lsp-settings.el
@@ -1322,15 +1322,17 @@ get an `eglot-alternatives' contact."
               (nreverse groups)))))
 
 (defun eglot-lsp-settings--server-name (server)
-  "Return (SOURCE . NAME) of the installed server run by SERVER, or nil."
-  (when-let* ((proc (jsonrpc--process server))
-              (program (car (process-command proc)))
-              (dir (file-name-directory (expand-file-name program))))
+  "Return (SOURCE . NAME) of the installed server run by SERVER, or nil.
+Every element of the process command is examined, so a wrapper such as
+emacs-lsp-booster in front of the program is skipped."
+  (when-let* ((proc (jsonrpc--process server)))
     (let ((servers-dir (file-name-as-directory (eglot-lsp-settings--servers-dir))))
-      (when (string-prefix-p servers-dir dir)
-        (let ((parts (split-string (substring dir (length servers-dir)) "/" t)))
-          (when (and (cdr parts) (memq (intern (car parts)) eglot-lsp-settings--sources))
-            (cons (intern (car parts)) (cadr parts))))))))
+      (cl-loop for arg in (process-command proc)
+               for path = (and (stringp arg) (file-name-absolute-p arg) (expand-file-name arg))
+               for parts = (and path (string-prefix-p servers-dir path)
+                                (split-string (substring path (length servers-dir)) "/" t))
+               when (and (cdr parts) (memq (intern (car parts)) eglot-lsp-settings--sources))
+               return (cons (intern (car parts)) (cadr parts))))))
 
 (defun eglot-lsp-settings-workspace-configuration (server)
   "Return the workspace settings this package has for SERVER.
