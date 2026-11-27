@@ -1,0 +1,51 @@
+name: Update data
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: purcell/setup-emacs@v8.0
+        with:
+          version: '31.1'
+      - name: Install keg
+        run: |
+          git clone --depth 1 https://github.com/conao3/keg.el.git "$HOME/.keg"
+          echo "$HOME/.keg/bin" >> "$GITHUB_PATH"
+
+      - name: Clone the sources of the data
+        run: |
+          git clone --depth 1 https://github.com/mattn/vim-lsp-settings.git "$RUNNER_TEMP/vim-lsp-settings"
+          git clone --depth 1 https://github.com/neovim/nvim-lspconfig.git "$RUNNER_TEMP/nvim-lspconfig"
+
+      - name: Regenerate the data files
+        run: make data VIM_LSP_SETTINGS="$RUNNER_TEMP/vim-lsp-settings" NVIM_LSPCONFIG="$RUNNER_TEMP/nvim-lspconfig"
+
+      - name: Check whether the data changed
+        id: diff
+        run: |
+          if git diff --quiet -- eglot-lsp-settings-data.el eglot-lsp-settings-lspconfig-data.el; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run checks
+        if: steps.diff.outputs.changed == 'true'
+        run: make check
+
+      - name: Commit and push
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Regenerate the server settings from vim-lsp-settings and nvim-lspconfig" -- eglot-lsp-settings-data.el eglot-lsp-settings-lspconfig-data.el
+          git push

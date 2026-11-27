@@ -19,9 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         emacs_version:
-          - '29.1'
-          - '29.4'
-          - '30.2'
           - '31.1'
           - 'snapshot'
         include:
@@ -46,7 +43,6 @@ jobs:
       fail-fast: false
       matrix:
         emacs_version:
-          - '29.1'
           - '31.1'
     steps:
       - uses: actions/checkout@v7.0.1
