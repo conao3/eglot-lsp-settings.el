@@ -107,6 +107,19 @@ A name without a prefix uses `eglot-lsp-settings-default-source'."
 The entries are added to the front of `eglot-server-programs'."
   :type 'boolean)
 
+(defcustom eglot-lsp-settings-patch-elf 'auto
+  "Whether to patch the ELF executables of installed servers for NixOS.
+When non-nil, executables that use an interpreter outside /nix/store
+get the Nix dynamic linker and library directories with patchelf
+after an install, and each patched file is shown in the installer
+output.  The value `auto' patches on NixOS only."
+  :type '(choice (const :tag "On NixOS" auto) (const :tag "Always" t) (const :tag "Never" nil)))
+
+(defcustom eglot-lsp-settings-patch-elf-libraries '("stdenv.cc.cc.lib" "zlib")
+  "Nixpkgs attributes whose lib directories patched executables search.
+The lib directory of glibc is always added."
+  :type '(repeat string))
+
 (defcustom eglot-lsp-settings-supply-workspace-configuration t
   "Non-nil means `eglot-lsp-settings-setup' supplies workspace settings.
 The default value of `eglot-workspace-configuration' is set to
@@ -729,9 +742,84 @@ PURL is the parsed package URL of the package installed into DIR."
 
 (defun eglot-lsp-settings--plan (source name)
   "Return the install plan of server NAME from SOURCE."
-  (pcase source
-    ('vim-lsp-settings (eglot-lsp-settings--vim-plan name))
-    ('mason (eglot-lsp-settings--mason-plan name))))
+  (let ((plan (pcase source
+                ('vim-lsp-settings (eglot-lsp-settings--vim-plan name))
+                ('mason (eglot-lsp-settings--mason-plan name)))))
+    (if (eglot-lsp-settings--patch-elf-p)
+        (plist-put plan :steps (append (plist-get plan :steps) (list #'eglot-lsp-settings--patch-elf)))
+      plan)))
+
+
+;;; Patching executables for NixOS
+
+(defvar eglot-lsp-settings--nix-toolchain nil
+  "Cached result of `eglot-lsp-settings--nix-toolchain'.")
+
+(defun eglot-lsp-settings--patch-elf-p ()
+  "Return non-nil if installed executables are patched for NixOS."
+  (if (eq eglot-lsp-settings-patch-elf 'auto)
+      (file-exists-p "/etc/NIXOS")
+    eglot-lsp-settings-patch-elf))
+
+(defun eglot-lsp-settings--nix-output (&rest args)
+  "Run nix with ARGS and return its standard output, trimmed."
+  (eglot-lsp-settings--require '("nix"))
+  (with-temp-buffer
+    (unless (zerop (apply #'call-process "nix" nil (list t nil) nil args))
+      (error "Command failed: nix %s" (string-join args " ")))
+    (string-trim (buffer-string))))
+
+(defun eglot-lsp-settings--nix-toolchain ()
+  "Return (PATCHELF INTERPRETER LIBRARY-DIRS) from nixpkgs."
+  (or eglot-lsp-settings--nix-toolchain
+      (setq eglot-lsp-settings--nix-toolchain
+            (let* ((interp (eglot-lsp-settings--nix-output
+                            "eval" "--raw" "nixpkgs#stdenv.cc.bintools.dynamicLinker"))
+                   (outs (split-string
+                          (apply #'eglot-lsp-settings--nix-output
+                                 "build" "--no-link" "--print-out-paths" "nixpkgs#patchelf"
+                                 (mapcar (lambda (attr) (concat "nixpkgs#" attr))
+                                         eglot-lsp-settings-patch-elf-libraries))
+                          "\n" t)))
+              (list (expand-file-name "bin/patchelf" (car outs))
+                    interp
+                    (cons (directory-file-name (file-name-directory interp))
+                          (mapcar (lambda (out) (expand-file-name "lib" out)) (cdr outs))))))))
+
+(defun eglot-lsp-settings--elf-p (file)
+  "Return non-nil if FILE is a regular file that starts with the ELF magic."
+  (and (file-regular-p file)
+       (not (file-symlink-p file))
+       (with-temp-buffer
+         (set-buffer-multibyte nil)
+         (insert-file-contents-literally file nil 0 4)
+         (equal (buffer-string) "\177ELF"))))
+
+(defun eglot-lsp-settings--patchelf (patchelf &rest args)
+  "Run PATCHELF with ARGS and return (EXIT-CODE . OUTPUT)."
+  (with-temp-buffer
+    (let ((code (apply #'call-process patchelf nil (list t nil) nil args)))
+      (cons code (string-trim (buffer-string))))))
+
+(defun eglot-lsp-settings--patch-elf (dir)
+  "Patch the ELF executables under DIR to use the Nix dynamic linker.
+Each patched file is written to the installer output."
+  (pcase-let* ((`(,patchelf ,interp ,dirs) (eglot-lsp-settings--nix-toolchain))
+               (rpath (string-join dirs ":"))
+               (count 0))
+    (dolist (file (directory-files-recursively dir "" nil))
+      (when (eglot-lsp-settings--elf-p file)
+        (pcase-let ((`(,code . ,current) (eglot-lsp-settings--patchelf patchelf "--print-interpreter" file)))
+          (when (and (zerop code) (not (string-prefix-p "/nix/store/" current)))
+            (set-file-modes file (logior (file-modes file) #o200))
+            (pcase-let ((`(,status . ,out) (eglot-lsp-settings--patchelf
+                                            patchelf "--set-interpreter" interp "--add-rpath" rpath file)))
+              (unless (zerop status)
+                (error "Failed to patch %s: %s" file out)))
+            (cl-incf count)
+            (eglot-lsp-settings--log-insert
+             (format "patched %s: interpreter %s -> %s\n" (file-relative-name file dir) current interp))))))
+    (eglot-lsp-settings--log-insert (format "patched %d executables for NixOS\n" count))))
 
 (defun eglot-lsp-settings--enqueue (source name callback)
   "Queue the install of NAME from SOURCE and start it if the queue is idle.

@@ -513,4 +513,63 @@ recorded instead of run."
             '((mason . "pyright") (vim-lsp-settings . "gopls")))
     (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls")))))
 
+;;; Patching executables for NixOS
+
+(defun eglot-lsp-settings-tests--patch-elf ()
+  "Patch a directory with a foreign ELF, a Nix ELF and a script.
+Return the patchelf calls that change files and the files the log names."
+  (eglot-lsp-settings-tests--with-dir
+    (let ((dir (make-temp-file "eglot-lsp-settings-elf-" t))
+          (calls nil))
+      (unwind-protect
+          (progn
+            (dolist (f '("foreign" "nix" "lib/libfoo.so"))
+              (make-directory (file-name-directory (expand-file-name f dir)) t)
+              (with-temp-file (expand-file-name f dir)
+                (set-buffer-multibyte nil)
+                (insert "\177ELF rest")))
+            (with-temp-file (expand-file-name "script" dir) (insert "#!/bin/sh\n"))
+            (cl-letf (((symbol-function 'eglot-lsp-settings--nix-toolchain)
+                       (lambda () '("patchelf" "/nix/store/g/lib/ld.so" ("/nix/store/g/lib" "/nix/store/z/lib"))))
+                      ((symbol-function 'eglot-lsp-settings--patchelf)
+                       (lambda (_bin &rest args)
+                         (let ((file (file-name-nondirectory (car (last args)))))
+                           (if (equal (car args) "--print-interpreter")
+                               (pcase file
+                                 ("foreign" '(0 . "/lib64/ld-linux-x86-64.so.2"))
+                                 ("nix" '(0 . "/nix/store/x/lib/ld.so"))
+                                 (_ '(1 . "cannot find section")))
+                             (push (cons file (butlast args)) calls)
+                             '(0 . ""))))))
+              (eglot-lsp-settings--patch-elf dir))
+            (list calls
+                  (with-current-buffer (eglot-lsp-settings--log-buffer)
+                    (let (names)
+                      (save-excursion
+                        (goto-char (point-min))
+                        (while (re-search-forward "^patched \\([^ :]+\\):" nil t)
+                          (push (match-string 1) names)))
+                      (nreverse names)))))
+        (delete-directory dir t)
+        (kill-buffer (eglot-lsp-settings--log-buffer))))))
+
+(defun eglot-lsp-settings-tests--patch-step ()
+  "Return whether install plans end with the patch step."
+  (eglot-lsp-settings-tests--with-dir
+    (with-temp-file (expand-file-name "installer/install-gopls.sh" (eglot-lsp-settings--repository-dir))
+      (insert "exit 0\n"))
+    (cl-letf (((symbol-function 'eglot-lsp-settings--require) #'ignore))
+      (list (let ((eglot-lsp-settings-patch-elf t))
+              (eq (car (last (plist-get (eglot-lsp-settings--plan 'vim-lsp-settings "gopls") :steps)))
+                  #'eglot-lsp-settings--patch-elf))
+            (let ((eglot-lsp-settings-patch-elf nil))
+              (length (plist-get (eglot-lsp-settings--plan 'vim-lsp-settings "gopls") :steps)))))))
+
+(cort-deftest eglot-lsp-settings/patch-elf
+  '((:equal (eglot-lsp-settings-tests--patch-elf)
+            '((("foreign" "--set-interpreter" "/nix/store/g/lib/ld.so"
+                "--add-rpath" "/nix/store/g/lib:/nix/store/z/lib"))
+              ("foreign")))
+    (:equal (eglot-lsp-settings-tests--patch-step) '(t 1))))
+
 ;;; eglot-lsp-settings-tests.el ends here

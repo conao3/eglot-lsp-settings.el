@@ -80,7 +80,7 @@ and the workspace settings sent to the server."
         (equal (executable-find "typos-lsp")
                (expand-file-name "typos-lsp"
                                  (eglot-lsp-settings--server-dir 'vim-lsp-settings "typos-lsp")))
-        (file-executable-p (executable-find "typos-lsp"))))
+        (zerop (call-process (executable-find "typos-lsp") nil nil nil "--version"))))
 
 (defun eglot-lsp-settings-e2e--gopls ()
   "Install gopls from vim-lsp-settings, start it, and return facts about it."
