@@ -47,7 +47,7 @@
 
 (defun eglot-lsp-settings-e2e--install (spec)
   "Install server SPEC and return non-nil on success."
-  (eglot-lsp-settings--prepare (car (eglot-lsp-settings--parse-spec spec)) t)
+  (vow-wait (eglot-lsp-settings--prepare (car (eglot-lsp-settings--parse-spec spec)) t) 300)
   (let ((result 'pending))
     (eglot-lsp-settings-install-server spec (lambda (ok) (setq result ok)))
     (with-timeout (900 (setq result 'timeout))

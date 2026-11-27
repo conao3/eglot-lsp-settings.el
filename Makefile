@@ -9,10 +9,11 @@ VIM_LSP_SETTINGS ?= $(HOME)/ghq/github.com/mattn/vim-lsp-settings
 NVIM_LSPCONFIG   ?= $(HOME)/ghq/github.com/neovim/nvim-lspconfig
 
 EMACS        ?= emacs
+VOW_URL      := https://github.com/conao3/vow.el
 
 ##################################################
 
-.PHONY: all help build test e2e lint check data clean
+.PHONY: all help deps build test e2e lint check data clean
 
 all: help
 
@@ -21,6 +22,7 @@ help:
 	$(info Commands)
 	$(info ========)
 	$(info   - make          # Show this help)
+	$(info   - make deps     # Install vow from GitHub into .keg)
 	$(info   - make build    # Compile Elisp files)
 	$(info   - make test     # Compile Elisp files and run the unit tests)
 	$(info   - make e2e      # Install typos-lsp, gopls and pyright and start them)
@@ -38,10 +40,13 @@ help:
 
 ##############################
 
-build:
+deps:
+	$(EMACS) -Q --batch --eval "(progn (setq package-user-dir (expand-file-name (format \".keg/%s/elpa\" emacs-version))) (package-initialize) (unless (package-installed-p (quote vow)) (package-vc-install \"$(VOW_URL)\")))"
+
+build: deps
 	keg build
 
-lint:
+lint: deps
 	keg lint
 
 test: build

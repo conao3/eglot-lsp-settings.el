@@ -187,19 +187,19 @@ Return the value the callback received."
                         '(:type "golang" :namespace "golang.org/x/tools" :name "gopls" :version "v0.24.0"
                                 :qualifiers nil :subpath "cmd/x"))
                 (:equal (eglot-lsp-settings--purl "pkg:npm/@biomejs/biome@2.6.9")
-            '(:type "npm" :namespace "@biomejs" :name "biome" :version "2.6.9"
-              :qualifiers nil :subpath nil))
-    (:equal (plist-get (eglot-lsp-settings--purl "pkg:cargo/foo@1.0?repository_url=https%3A%2F%2Fgithub.com%2Fa%2Fb&rev=true")
+                        '(:type "npm" :namespace "@biomejs" :name "biome" :version "2.6.9"
+                                :qualifiers nil :subpath nil))
+                (:equal (plist-get (eglot-lsp-settings--purl "pkg:cargo/foo@1.0?repository_url=https%3A%2F%2Fgithub.com%2Fa%2Fb&rev=true")
                                    :qualifiers)
                         '(("repository_url" . "https://github.com/a/b") ("rev" . "true")))
                 (:equal (eglot-lsp-settings--template
                          "x-{{ version | strip_prefix \"v\" }}-{{source.asset.bin}}"
                          '(:version "v1.2" :source (:asset (:bin "b"))))
                         "x-1.2-b")
-    (:equal (eglot-lsp-settings--template
-             "{{source.asset.bin}}"
-             '(:version "23.1" :source (:asset (:bin "clangd_{{version}}/bin/clangd"))))
-            "clangd_23.1/bin/clangd")))
+                (:equal (eglot-lsp-settings--template
+                         "{{source.asset.bin}}"
+                         '(:version "23.1" :source (:asset (:bin "clangd_{{version}}/bin/clangd"))))
+                        "clangd_23.1/bin/clangd")))
 
 
 ;;; Extraction
@@ -311,14 +311,15 @@ Return the value the callback received."
    (let* ((dir (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls"))
           (servers (eglot-lsp-settings-setup))
           (_again (eglot-lsp-settings-setup))
-          (entry (eglot-lsp-settings-tests--entry 'go-mode)))
+          (entry (eglot-lsp-settings-tests--entry 'go-mode))
+          (contact (funcall (cdr entry))))
      (list servers
            (equal (car exec-path) dir)
            (cl-count dir exec-path :test #'equal)
            (cl-count dir (split-string (getenv "PATH") path-separator) :test #'equal)
-           (equal (cadr entry) (expand-file-name "gopls" dir))
+           (equal (car contact) (expand-file-name "gopls" dir))
            (assq 'go-mode (car entry))
-           (plist-get (plist-get (cddr entry) :initializationOptions) :matcher)
+           (plist-get (plist-get (cdr contact) :initializationOptions) :matcher)
            (length eglot-lsp-settings--added-programs)))))
 
 (defun eglot-lsp-settings-tests--mason-setup ()
@@ -328,9 +329,10 @@ Return the value the callback received."
                'mason "pyright" "pyright-langserver"
                '(:version "1.1.414" :lspconfig "pyright" :bins ("pyright" "pyright-langserver")))))
      (eglot-lsp-settings-setup)
-     (let ((entry (eglot-lsp-settings-tests--entry 'python-mode)))
-       (list (equal (cadr entry) (expand-file-name "bin/pyright-langserver" dir))
-             (cddr entry)
+     (let* ((entry (eglot-lsp-settings-tests--entry 'python-mode))
+            (contact (funcall (cdr entry))))
+       (list (equal (car contact) (expand-file-name "bin/pyright-langserver" dir))
+             (cdr contact)
              (and (member (expand-file-name "bin" dir) exec-path) t))))))
 
 (defun eglot-lsp-settings-tests--alternatives ()
@@ -369,6 +371,35 @@ Return the value the callback received."
                ((symbol-function 'process-command) (lambda (_) (list program "--stdio"))))
        (list (eglot-lsp-settings--server-name 'server)
              (eglot-lsp-settings-workspace-configuration 'server))))))
+
+(defun eglot-lsp-settings-tests--remote-contact ()
+  "Return the gopls contact for a local and a remote directory."
+  (eglot-lsp-settings-tests--with-dir
+   (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls")
+   (eglot-lsp-settings-setup)
+   (let ((fn (cdr (eglot-lsp-settings-tests--entry 'go-mode))))
+     (list (let ((default-directory "/tmp/")) (file-name-absolute-p (car (funcall fn))))
+           (let ((default-directory "/ssh:host:/tmp/")) (car (funcall fn)))))))
+
+(defun eglot-lsp-settings-tests--merge ()
+  "Return the merged workspace settings for a local plist."
+  (eglot-lsp-settings-tests--with-dir
+   (eglot-lsp-settings-tests--fake-server 'mason "pyright" "pyright-langserver" '(:lspconfig "pyright"))
+   (eglot-lsp-settings-setup)
+   (with-temp-buffer
+     (setq-local eglot-workspace-configuration '(:python (:analysis (:typeCheckingMode "strict"))))
+     (eglot-lsp-settings--merge-local-configuration)
+     (cl-letf (((symbol-function 'eglot-lsp-settings--server-name)
+                (lambda (_) '(mason . "pyright"))))
+       (list (functionp eglot-workspace-configuration)
+             (funcall eglot-workspace-configuration 'server))))))
+
+(cort-deftest eglot-lsp-settings/remote-and-merge
+              '((:equal (eglot-lsp-settings-tests--remote-contact) '(t "gopls"))
+                (:equal (eglot-lsp-settings--merge-plist '(:a (:b 1 :c 2) :d 3) '(:a (:c 9) :e 4))
+                        '(:a (:b 1 :c 9) :d 3 :e 4))
+                (:equal (eglot-lsp-settings-tests--merge)
+                        '(t (:python (:analysis (:useLibraryCodeForTypes t :typeCheckingMode "strict")))))))
 
 (cort-deftest eglot-lsp-settings/setup
               '((:equal (eglot-lsp-settings-tests--setup)
@@ -418,13 +449,14 @@ Return the value the callback received."
                                          (eglot-lsp-settings--repository-dir))
          (insert (format "printf '#!/bin/sh\\n' > %s\nchmod +x %s\nsleep 0.2\n" name name))))
      (let ((eglot-lsp-settings-ensure-servers '("gopls" "texlab")))
-       (eglot-lsp-settings-setup)
+       (eglot-lsp-settings--register)
+       (vow-wait (eglot-lsp-settings-ensure) 10)
        (push (length eglot-lsp-settings--queue) order)
        (with-timeout (30 nil)
          (while (or eglot-lsp-settings--current eglot-lsp-settings--queue)
            (accept-process-output nil 0.1)))
        (push (eglot-lsp-settings--installed-servers) order)
-       (eglot-lsp-settings-setup)
+       (vow-wait (eglot-lsp-settings-ensure) 10)
        (push (list eglot-lsp-settings--current eglot-lsp-settings--queue) order))
      (nreverse order))))
 
@@ -469,30 +501,32 @@ recorded instead of run."
                    (lambda ()
                      (make-directory (expand-file-name "installer" (eglot-lsp-settings--repository-dir)) t)
                      (copy-file (expand-file-name "settings.json" eglot-lsp-settings-tests--fixtures)
-                                (expand-file-name "settings.json" (eglot-lsp-settings--repository-dir)))))
+                                (expand-file-name "settings.json" (eglot-lsp-settings--repository-dir)))
+                     (vow-delay 0.1 t)))
                   ((symbol-function 'eglot-lsp-settings--fetch-mason-registry)
                    (lambda ()
                      (make-directory (file-name-directory (eglot-lsp-settings--mason-file)) t)
                      (copy-file (expand-file-name "mason-registry.json" eglot-lsp-settings-tests--fixtures)
-                                (eglot-lsp-settings--mason-file))))
+                                (eglot-lsp-settings--mason-file))
+                     (vow-delay 0.1 t)))
                   ((symbol-function 'eglot-lsp-settings--enqueue)
                    (lambda (source name _cb) (push (cons source name) queued))))
-          (eglot-lsp-settings-ensure)
+          (vow-wait (eglot-lsp-settings-ensure) 10)
           (nreverse queued))
       (delete-directory eglot-lsp-settings-dir t))))
 
 (defun eglot-lsp-settings-tests--failed-update ()
   "Reinstall gopls with a failing installer and return what is left."
   (eglot-lsp-settings-tests--with-dir
-    (eglot-lsp-settings-tests--install "gopls" "printf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n")
-    (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "exit 1\n"))
-    (let ((ok (eglot-lsp-settings-tests--wait
-               (lambda (cb) (eglot-lsp-settings--enqueue 'vim-lsp-settings "gopls" cb)))))
-      (list ok
-            (eglot-lsp-settings--installed-p 'vim-lsp-settings "gopls")
-            (and (eglot-lsp-settings--executable 'vim-lsp-settings "gopls") t)
-            (directory-files (expand-file-name "vim-lsp-settings" (eglot-lsp-settings--servers-dir))
-                             nil "\\`[^.]")))))
+   (eglot-lsp-settings-tests--install "gopls" "printf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n")
+   (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "exit 1\n"))
+   (let ((ok (eglot-lsp-settings-tests--wait
+              (lambda (cb) (eglot-lsp-settings--enqueue 'vim-lsp-settings "gopls" cb)))))
+     (list ok
+           (eglot-lsp-settings--installed-p 'vim-lsp-settings "gopls")
+           (and (eglot-lsp-settings--executable 'vim-lsp-settings "gopls") t)
+           (directory-files (expand-file-name "vim-lsp-settings" (eglot-lsp-settings--servers-dir))
+                            nil "\\`[^.]")))))
 
 (cort-deftest eglot-lsp-settings/installer-command
               '((:equal (eglot-lsp-settings-tests--installer-command "#!/bin/sh\nset -e\n") '("sh" script))
@@ -509,9 +543,9 @@ recorded instead of run."
                         '(t (:source mason :name "pyright" :version "1.1.414" :lspconfig "pyright"
                                      :bins ("pyright" "pyright-langserver"))
                             t nil))
-    (:equal (eglot-lsp-settings-tests--ensure-fresh)
-            '((mason . "pyright") (vim-lsp-settings . "gopls")))
-    (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls")))))
+                (:equal (eglot-lsp-settings-tests--ensure-fresh)
+                        '((mason . "pyright") (vim-lsp-settings . "gopls")))
+                (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls")))))
 
 ;;; Patching executables for NixOS
 
@@ -519,57 +553,57 @@ recorded instead of run."
   "Patch a directory with a foreign ELF, a Nix ELF and a script.
 Return the patchelf calls that change files and the files the log names."
   (eglot-lsp-settings-tests--with-dir
-    (let ((dir (make-temp-file "eglot-lsp-settings-elf-" t))
-          (calls nil))
-      (unwind-protect
-          (progn
-            (dolist (f '("foreign" "nix" "lib/libfoo.so"))
-              (make-directory (file-name-directory (expand-file-name f dir)) t)
-              (with-temp-file (expand-file-name f dir)
-                (set-buffer-multibyte nil)
-                (insert "\177ELF rest")))
-            (with-temp-file (expand-file-name "script" dir) (insert "#!/bin/sh\n"))
-            (cl-letf (((symbol-function 'eglot-lsp-settings--nix-toolchain)
-                       (lambda () '("patchelf" "/nix/store/g/lib/ld.so" ("/nix/store/g/lib" "/nix/store/z/lib"))))
-                      ((symbol-function 'eglot-lsp-settings--patchelf)
-                       (lambda (_bin &rest args)
-                         (let ((file (file-name-nondirectory (car (last args)))))
-                           (if (equal (car args) "--print-interpreter")
-                               (pcase file
-                                 ("foreign" '(0 . "/lib64/ld-linux-x86-64.so.2"))
-                                 ("nix" '(0 . "/nix/store/x/lib/ld.so"))
-                                 (_ '(1 . "cannot find section")))
-                             (push (cons file (butlast args)) calls)
-                             '(0 . ""))))))
-              (eglot-lsp-settings--patch-elf dir))
-            (list calls
-                  (with-current-buffer (eglot-lsp-settings--log-buffer)
-                    (let (names)
-                      (save-excursion
-                        (goto-char (point-min))
-                        (while (re-search-forward "^patched \\([^ :]+\\):" nil t)
-                          (push (match-string 1) names)))
-                      (nreverse names)))))
-        (delete-directory dir t)
-        (kill-buffer (eglot-lsp-settings--log-buffer))))))
+   (let ((dir (make-temp-file "eglot-lsp-settings-elf-" t))
+         (calls nil))
+     (unwind-protect
+         (progn
+           (dolist (f '("foreign" "nix" "lib/libfoo.so"))
+             (make-directory (file-name-directory (expand-file-name f dir)) t)
+             (with-temp-file (expand-file-name f dir)
+               (set-buffer-multibyte nil)
+               (insert "\177ELF rest")))
+           (with-temp-file (expand-file-name "script" dir) (insert "#!/bin/sh\n"))
+           (cl-letf (((symbol-function 'eglot-lsp-settings--nix-toolchain)
+                      (lambda () '("patchelf" "/nix/store/g/lib/ld.so" ("/nix/store/g/lib" "/nix/store/z/lib"))))
+                     ((symbol-function 'eglot-lsp-settings--patchelf)
+                      (lambda (_bin &rest args)
+                        (let ((file (file-name-nondirectory (car (last args)))))
+                          (if (equal (car args) "--print-interpreter")
+                              (pcase file
+                                ("foreign" '(0 . "/lib64/ld-linux-x86-64.so.2"))
+                                ("nix" '(0 . "/nix/store/x/lib/ld.so"))
+                                (_ '(1 . "cannot find section")))
+                            (push (cons file (butlast args)) calls)
+                            '(0 . ""))))))
+             (eglot-lsp-settings--patch-elf dir))
+           (list calls
+                 (with-current-buffer (eglot-lsp-settings--log-buffer)
+                   (let (names)
+                     (save-excursion
+                       (goto-char (point-min))
+                       (while (re-search-forward "^patched \\([^ :]+\\):" nil t)
+                         (push (match-string 1) names)))
+                     (nreverse names)))))
+       (delete-directory dir t)
+       (kill-buffer (eglot-lsp-settings--log-buffer))))))
 
 (defun eglot-lsp-settings-tests--patch-step ()
   "Return whether install plans end with the patch step."
   (eglot-lsp-settings-tests--with-dir
-    (with-temp-file (expand-file-name "installer/install-gopls.sh" (eglot-lsp-settings--repository-dir))
-      (insert "exit 0\n"))
-    (cl-letf (((symbol-function 'eglot-lsp-settings--require) #'ignore))
-      (list (let ((eglot-lsp-settings-patch-elf t))
-              (eq (car (last (plist-get (eglot-lsp-settings--plan 'vim-lsp-settings "gopls") :steps)))
-                  #'eglot-lsp-settings--patch-elf))
-            (let ((eglot-lsp-settings-patch-elf nil))
-              (length (plist-get (eglot-lsp-settings--plan 'vim-lsp-settings "gopls") :steps)))))))
+   (with-temp-file (expand-file-name "installer/install-gopls.sh" (eglot-lsp-settings--repository-dir))
+     (insert "exit 0\n"))
+   (cl-letf (((symbol-function 'eglot-lsp-settings--require) #'ignore))
+     (list (let ((eglot-lsp-settings-patch-elf t))
+             (eq (car (last (plist-get (eglot-lsp-settings--plan 'vim-lsp-settings "gopls") :steps)))
+                 #'eglot-lsp-settings--patch-elf))
+           (let ((eglot-lsp-settings-patch-elf nil))
+             (length (plist-get (eglot-lsp-settings--plan 'vim-lsp-settings "gopls") :steps)))))))
 
 (cort-deftest eglot-lsp-settings/patch-elf
-  '((:equal (eglot-lsp-settings-tests--patch-elf)
-            '((("foreign" "--set-interpreter" "/nix/store/g/lib/ld.so"
-                "--add-rpath" "/nix/store/g/lib:/nix/store/z/lib"))
-              ("foreign")))
-    (:equal (eglot-lsp-settings-tests--patch-step) '(t 1))))
+              '((:equal (eglot-lsp-settings-tests--patch-elf)
+                        '((("foreign" "--set-interpreter" "/nix/store/g/lib/ld.so"
+                            "--add-rpath" "/nix/store/g/lib:/nix/store/z/lib"))
+                          ("foreign")))
+                (:equal (eglot-lsp-settings-tests--patch-step) '(t 1))))
 
 ;;; eglot-lsp-settings-tests.el ends here
