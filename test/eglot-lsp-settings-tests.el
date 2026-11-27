@@ -606,4 +606,22 @@ Return the patchelf calls that change files and the files the log names."
                           ("foreign")))
                 (:equal (eglot-lsp-settings-tests--patch-step) '(t 1))))
 
+(defun eglot-lsp-settings-tests--autoloads ()
+  "Return facts about the autoloads generated from the package file."
+  (let ((dir (make-temp-file "eglot-lsp-settings-autoloads-" t))
+        (src (expand-file-name "../eglot-lsp-settings.el" (file-name-directory eglot-lsp-settings-tests--fixtures))))
+    (unwind-protect
+        (let ((file (expand-file-name "autoloads.el" dir)))
+          (copy-file src (expand-file-name "eglot-lsp-settings.el" dir))
+          (loaddefs-generate dir file)
+          (with-temp-buffer
+            (insert-file-contents file)
+            (list (and (string-search "vow-defun" (buffer-string)) t)
+                  (and (string-search "(autoload 'eglot-lsp-settings-ensure " (buffer-string)) t)
+                  (and (string-search "(autoload 'eglot-lsp-settings-setup " (buffer-string)) t))))
+      (delete-directory dir t))))
+
+(cort-deftest eglot-lsp-settings/autoloads
+  '((:equal (eglot-lsp-settings-tests--autoloads) '(nil t t))))
+
 ;;; eglot-lsp-settings-tests.el ends here

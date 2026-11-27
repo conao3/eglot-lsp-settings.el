@@ -3,7 +3,7 @@
 ;; Copyright (C) 2024-2026  Naoya Yamashita
 
 ;; Author: Naoya Yamashita <conao3@gmail.com>
-;; Version: 0.3.0
+;; Version: 0.3.1
 ;; Keywords: tools languages
 ;; Package-Requires: ((emacs "31.1") (vow "0.0.1"))
 ;; URL: https://github.com/conao3/eglot-lsp-settings.el
@@ -1070,7 +1070,7 @@ With FORCE (interactively, a prefix argument), reinstall it anyway."
       (message "Updating %s"
                (mapconcat (lambda (s) (eglot-lsp-settings--format-spec (car s) (cdr s))) outdated ", ")))))
 
-;;;###autoload
+;;;###autoload (autoload 'eglot-lsp-settings-update-registry "eglot-lsp-settings" "Update vim-lsp-settings and mason-registry, fetching them if missing." t)
 (vow-defun eglot-lsp-settings-update-registry ()
   "Update vim-lsp-settings and mason-registry, fetching them if missing.
 The update runs in the background; the return value is a vow."
@@ -1085,7 +1085,7 @@ The update runs in the background; the return value is a vow."
   (message "vim-lsp-settings is at %s and mason-registry is updated"
            (substring (or (eglot-lsp-settings--repository-commit) "unknown") 0 7)))
 
-;;;###autoload
+;;;###autoload (autoload 'eglot-lsp-settings-ensure "eglot-lsp-settings" "Install the servers in `eglot-lsp-settings-ensure-servers' that are missing." t)
 (vow-defun eglot-lsp-settings-ensure ()
   "Install the servers in `eglot-lsp-settings-ensure-servers' that are missing.
 The registries are fetched in the background without asking when they
