@@ -143,20 +143,28 @@ The directory has vim-lsp-settings/settings.json from the fixtures."
 
 ;;; Eglot integration
 
+(defun eglot-lsp-settings-tests--entry (mode)
+  "Return the first `eglot-server-programs' entry that lists MODE."
+  (cl-find-if (lambda (entry)
+                (let ((modes (car entry)))
+                  (cl-some (lambda (m) (eq mode (if (consp m) (car m) m)))
+                           (if (listp modes) modes (list modes)))))
+              eglot-server-programs))
+
 (defun eglot-lsp-settings-tests--setup ()
   "Return facts about `eglot-lsp-settings-setup' with gopls installed."
   (eglot-lsp-settings-tests--with-dir
     (let* ((dir (eglot-lsp-settings-tests--fake-server "gopls"))
            (servers (eglot-lsp-settings-setup))
            (_again (eglot-lsp-settings-setup))
-           (lookup (eglot--lookup-mode 'go-mode)))
+           (entry (eglot-lsp-settings-tests--entry 'go-mode)))
       (list servers
             (equal (car exec-path) dir)
             (cl-count dir exec-path :test #'equal)
             (cl-count dir (split-string (getenv "PATH") path-separator) :test #'equal)
-            (equal (cadr lookup) (expand-file-name "gopls" dir))
-            (car (car lookup))
-            (plist-get (plist-get (cddr lookup) :initializationOptions) :matcher)
+            (equal (cadr entry) (expand-file-name "gopls" dir))
+            (assq 'go-mode (car entry))
+            (plist-get (plist-get (cddr entry) :initializationOptions) :matcher)
             (length eglot-lsp-settings--added-programs)))))
 
 (defun eglot-lsp-settings-tests--alternatives ()
@@ -165,7 +173,7 @@ The directory has vim-lsp-settings/settings.json from the fixtures."
     (eglot-lsp-settings-tests--fake-server "gopls")
     (eglot-lsp-settings-tests--fake-server "golangci-lint-langserver")
     (eglot-lsp-settings-setup)
-    (functionp (cdr (eglot--lookup-mode 'go-mode)))))
+    (functionp (cdr (eglot-lsp-settings-tests--entry 'go-mode)))))
 
 (defun eglot-lsp-settings-tests--uninstall ()
   "Return facts after uninstalling a server."
@@ -183,7 +191,7 @@ The directory has vim-lsp-settings/settings.json from the fixtures."
     (let ((eglot-lsp-settings-register-servers nil))
       (eglot-lsp-settings-tests--fake-server "gopls")
       (eglot-lsp-settings-setup)
-      (cdr (eglot--lookup-mode 'go-mode)))))
+      (cdr (eglot-lsp-settings-tests--entry 'go-mode)))))
 
 (defun eglot-lsp-settings-tests--workspace-configuration ()
   "Return the workspace settings for a pyright process."
@@ -196,7 +204,7 @@ The directory has vim-lsp-settings/settings.json from the fixtures."
 
 (cort-deftest eglot-lsp-settings/setup
   '((:equal (eglot-lsp-settings-tests--setup)
-            '(("gopls") t 1 1 t (go-mode . "go") "fuzzy" 1))
+            '(("gopls") t 1 1 t (go-mode :language-id "go") "fuzzy" 1))
     (:eq (eglot-lsp-settings-tests--alternatives) t)
     (:equal (eglot-lsp-settings-tests--uninstall) '(nil nil nil))
     (:equal (eglot-lsp-settings-tests--disabled) '("gopls"))
