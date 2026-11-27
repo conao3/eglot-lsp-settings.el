@@ -3,7 +3,7 @@
 ;; Copyright (C) 2024-2026  Naoya Yamashita
 
 ;; Author: Naoya Yamashita <conao3@gmail.com>
-;; Version: 0.1.0
+;; Version: 0.1.1
 ;; Keywords: tools languages
 ;; Package-Requires: ((emacs "29.1"))
 ;; URL: https://github.com/conao3/eglot-lsp-settings.el
