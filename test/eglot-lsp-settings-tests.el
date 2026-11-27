@@ -453,6 +453,47 @@ Return the value the callback received."
                    (eglot-lsp-settings--outdated-p 'mason "pyright"))))
        (delete-directory stub t)))))
 
+(defun eglot-lsp-settings-tests--ensure-fresh ()
+  "Run ensure with an empty directory and a mason-only name without prefix.
+The registries are fetched by copying the fixtures, and installs are
+recorded instead of run."
+  (let* ((eglot-lsp-settings-dir (make-temp-file "eglot-lsp-settings-" t))
+         (eglot-lsp-settings--registry-cache nil)
+         (eglot-lsp-settings--mason-cache nil)
+         (eglot-lsp-settings-default-source 'vim-lsp-settings)
+         (eglot-lsp-settings-ensure-servers '("pyright" "gopls"))
+         (queued nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Asked")))
+                  ((symbol-function 'eglot-lsp-settings--clone-repository)
+                   (lambda ()
+                     (make-directory (expand-file-name "installer" (eglot-lsp-settings--repository-dir)) t)
+                     (copy-file (expand-file-name "settings.json" eglot-lsp-settings-tests--fixtures)
+                                (expand-file-name "settings.json" (eglot-lsp-settings--repository-dir)))))
+                  ((symbol-function 'eglot-lsp-settings--fetch-mason-registry)
+                   (lambda ()
+                     (make-directory (file-name-directory (eglot-lsp-settings--mason-file)) t)
+                     (copy-file (expand-file-name "mason-registry.json" eglot-lsp-settings-tests--fixtures)
+                                (eglot-lsp-settings--mason-file))))
+                  ((symbol-function 'eglot-lsp-settings--enqueue)
+                   (lambda (source name _cb) (push (cons source name) queued))))
+          (eglot-lsp-settings-ensure)
+          (nreverse queued))
+      (delete-directory eglot-lsp-settings-dir t))))
+
+(defun eglot-lsp-settings-tests--failed-update ()
+  "Reinstall gopls with a failing installer and return what is left."
+  (eglot-lsp-settings-tests--with-dir
+    (eglot-lsp-settings-tests--install "gopls" "printf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n")
+    (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "exit 1\n"))
+    (let ((ok (eglot-lsp-settings-tests--wait
+               (lambda (cb) (eglot-lsp-settings--enqueue 'vim-lsp-settings "gopls" cb)))))
+      (list ok
+            (eglot-lsp-settings--installed-p 'vim-lsp-settings "gopls")
+            (and (eglot-lsp-settings--executable 'vim-lsp-settings "gopls") t)
+            (directory-files (expand-file-name "vim-lsp-settings" (eglot-lsp-settings--servers-dir))
+                             nil "\\`[^.]")))))
+
 (cort-deftest eglot-lsp-settings/installer-command
               '((:equal (eglot-lsp-settings-tests--installer-command "#!/bin/sh\nset -e\n") '("sh" script))
                 (:equal (eglot-lsp-settings-tests--installer-command "#!/usr/bin/env bash\n") '("bash" script))
@@ -467,6 +508,9 @@ Return the value the callback received."
                 (:equal (eglot-lsp-settings-tests--mason-mock-install)
                         '(t (:source mason :name "pyright" :version "1.1.414" :lspconfig "pyright"
                                      :bins ("pyright" "pyright-langserver"))
-                            t nil))))
+                            t nil))
+    (:equal (eglot-lsp-settings-tests--ensure-fresh)
+            '((mason . "pyright") (vim-lsp-settings . "gopls")))
+    (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls")))))
 
 ;;; eglot-lsp-settings-tests.el ends here
