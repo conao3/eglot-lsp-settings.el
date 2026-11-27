@@ -10,7 +10,7 @@
 *eglot-lsp-settings* installs language servers for [[https://www.gnu.org/software/emacs/manual/html_node/eglot/][Eglot]] and tells Eglot how to start them.
 
 - Servers come from two install sources: the installers of [[https://github.com/mattn/vim-lsp-settings][vim-lsp-settings]], and the package definitions of [[https://github.com/mason-org/mason-registry][mason-registry]] (the registry that mason.nvim and mason.el use).
-- Each installed server gets an entry in =eglot-server-programs= with its start arguments, initialization options and major modes, and its workspace settings are supplied to Eglot.  The settings come from vim-lsp-settings and [[https://github.com/neovim/nvim-lspconfig][nvim-lspconfig]].
+- An installed server whose start command and languages are known gets an entry in =eglot-server-programs= with its start arguments, initialization options and major modes, and its workspace settings are supplied to Eglot.  The settings come from vim-lsp-settings and [[https://github.com/neovim/nvim-lspconfig][nvim-lspconfig]].
 - =eglot-lsp-settings-ensure-servers= lists the servers you want, and they are installed at startup when missing, so an init file brings the same servers to a new machine.
 
 [[https://github.com/mason-org/mason.el][mason.el]] installs the packages of mason-registry and puts them on your =PATH=.  eglot-lsp-settings installs language servers from mason-registry too, and also registers them in Eglot with their settings, so =M-x eglot= starts them without more configuration.
@@ -66,15 +66,15 @@ A name without a prefix that only the other source has is installed from that so
 | =eglot-lsp-settings-update-registry=     | =git pull= vim-lsp-settings and download mason-registry again                           |
 | =eglot-lsp-settings-list-servers=        | Show the servers of both sources, whether each is installed, and whether it has settings |
 
-The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default).  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.
+The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default); a source you decline is left out.  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.  This fetch runs while Emacs starts, so the first startup with =ensure= takes a few seconds longer.
 
-Installs run in the background one at a time and write their output to the =*eglot-lsp-settings*= buffer.  An install that fails leaves nothing behind, so you can run it again.  A server you uninstall is installed again at the next startup while it is in =eglot-lsp-settings-ensure-servers=.
+Installs run in the background one at a time and write their output to the =*eglot-lsp-settings*= buffer.  An install that fails leaves nothing behind, so you can run it again; when a reinstall by =update-server= fails, the previous install is kept.  A server you uninstall is installed again at the next startup while it is in =eglot-lsp-settings-ensure-servers=.
 
 =update-server= compares the installed version with the version in mason-registry, and for vim-lsp-settings the installer script with the one used to install.  Run =update-registry= first to get new versions.
 
 ** What mason-registry packages can be installed
 
-Packages of the categories LSP whose source is =npm=, =pypi=, =cargo=, =golang=, =gem= or a GitHub release asset.  With the mason-registry of 2026-11-27, 284 of its 336 language servers can be installed on Linux x86-64.  The others are built from source, have no release asset for the platform, or use another source (=generic=, =openvsx=, =nuget=, =luarocks=, =opam=, =composer=); installing them stops with a message.
+Packages of the category LSP whose source is =npm=, =pypi=, =cargo=, =golang=, =gem= or a GitHub release asset.  With the mason-registry of 2026-11-27, 283 of its 336 language servers have an install plan on Linux x86-64, and 235 of those have a known start command and languages, so they get an Eglot entry.  The others are built from source, have no release asset for the platform, or use another source (=generic=, =openvsx=, =nuget=, =luarocks=, =opam=, =composer=); installing them stops with a message.  Installs with npm, pypi, cargo, golang, gem and GitHub release assets (=.gz=, =.tar.gz= and =.zip=) have been run on Linux.
 
 Prebuilt binaries from GitHub releases are dynamically linked for common Linux distributions and do not start on NixOS without extra setup.
 
