@@ -6,6 +6,7 @@ REPO_USER    := conao3
 PACKAGE_NAME := eglot-lsp-settings
 REPO_NAME    := eglot-lsp-settings.el
 VIM_LSP_SETTINGS ?= $(HOME)/ghq/github.com/mattn/vim-lsp-settings
+NVIM_LSPCONFIG   ?= $(HOME)/ghq/github.com/neovim/nvim-lspconfig
 
 EMACS        ?= emacs
 
@@ -22,10 +23,10 @@ help:
 	$(info   - make          # Show this help)
 	$(info   - make build    # Compile Elisp files)
 	$(info   - make test     # Compile Elisp files and run the unit tests)
-	$(info   - make e2e      # Install typos-lsp from vim-lsp-settings and check it)
+	$(info   - make e2e      # Install typos-lsp, gopls and pyright and start them)
 	$(info   - make lint     # Lint Elisp files)
 	$(info   - make check    # Run lint and test)
-	$(info   - make data     # Regenerate $(PACKAGE_NAME)-data.el from VIM_LSP_SETTINGS)
+	$(info   - make data     # Regenerate the data files from VIM_LSP_SETTINGS and NVIM_LSPCONFIG)
 	$(info )
 	$(info Cleaning)
 	$(info ========)
@@ -53,6 +54,7 @@ check: lint test
 
 data:
 	$(EMACS) -Q --batch -l tools/extract-settings.el -f eglot-lsp-settings-extract-batch $(VIM_LSP_SETTINGS) $(PACKAGE_NAME)-data.el
+	$(EMACS) -Q --batch -l tools/extract-lspconfig.el -f eglot-lsp-settings-lua-extract-batch $(NVIM_LSPCONFIG) $(PACKAGE_NAME)-lspconfig-data.el
 
 clean:
 	keg clean
