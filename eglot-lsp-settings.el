@@ -501,7 +501,7 @@ CONTEXT is a plist with :version and :source."
   "Insert STRING at the end of the installer output buffer."
   (with-current-buffer (eglot-lsp-settings--log-buffer)
     (let ((inhibit-read-only t)
-          (follow (= (point) (point-max))))
+          (follow (eobp)))
       (save-excursion
         (goto-char (point-max))
         (let ((start (point)))
@@ -721,10 +721,11 @@ PURL is the parsed package URL of the package installed into DIR."
   (let ((file (expand-file-name eglot-lsp-settings--installed-marker
                                 (eglot-lsp-settings--server-dir source name))))
     (when (file-exists-p file)
-      (or (ignore-errors
-            (with-temp-buffer
-              (insert-file-contents file)
-              (let ((v (read (current-buffer)))) (and (listp v) v))))
+      (or (condition-case nil
+              (with-temp-buffer
+                (insert-file-contents file)
+                (let ((v (read (current-buffer)))) (and (listp v) v)))
+            ((end-of-file invalid-read-syntax) nil))
           (list :source source :name name)))))
 
 (defun eglot-lsp-settings--installed-p (source name)
@@ -1289,7 +1290,7 @@ get an `eglot-alternatives' contact."
 
 (defun eglot-lsp-settings--server-name (server)
   "Return (SOURCE . NAME) of the installed server run by SERVER, or nil."
-  (when-let* ((proc (ignore-errors (jsonrpc--process server)))
+  (when-let* ((proc (jsonrpc--process server))
               (program (car (process-command proc)))
               (dir (file-name-directory (expand-file-name program))))
     (let ((servers-dir (file-name-as-directory (eglot-lsp-settings--servers-dir))))
