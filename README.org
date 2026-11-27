@@ -25,7 +25,7 @@
 
 * Installation
 
-eglot-lsp-settings is not on MELPA yet.  Install it from GitHub with =package-vc-install= (Emacs 29.1 or later):
+Install it from GitHub with =package-vc-install= (Emacs 29.1 or later).  It is also listed on [[https://elispore.conao3.com][Elispore]].
 
 #+begin_src emacs-lisp
 (package-vc-install "https://github.com/conao3/eglot-lsp-settings.el")
