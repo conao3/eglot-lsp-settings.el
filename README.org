@@ -1,9 +1,14 @@
-#+title: eglot-lsp-settings
 #+author: Naoya Yamashita
 
-[[https://github.com/conao3/eglot-lsp-settings.el/blob/master/LICENSE][https://img.shields.io/github/license/conao3/eglot-lsp-settings.el.svg?style=flat-square]]
-[[https://github.com/conao3/eglot-lsp-settings.el/releases][https://img.shields.io/github/tag/conao3/eglot-lsp-settings.el.svg?style=flat-square]]
-[[https://github.com/conao3/eglot-lsp-settings.el/actions/workflows/ci.yml][https://github.com/conao3/eglot-lsp-settings.el/actions/workflows/ci.yml/badge.svg]]
+#+html: <p align="center"><img src="docs/assets/banner.png" alt="eglot-lsp-settings.el: Install language servers for Eglot from vim-lsp-settings and mason-registry, with their settings" width="880"></p>
+
+#+html: <p align="center"><strong>Install language servers for Eglot from vim-lsp-settings and mason-registry, with their settings</strong></p>
+
+#+html: <p align="center"><a href="https://github.com/conao3/eglot-lsp-settings.el/actions/workflows/ci.yml"><img src="https://github.com/conao3/eglot-lsp-settings.el/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/eglot-lsp-settings.el"><img src="https://img.shields.io/static/v1?label=elispore&amp;message=eglot-lsp-settings.el&amp;color=c96442" alt="Elispore"></a> <a href="https://github.com/conao3/eglot-lsp-settings.el/releases"><img src="https://img.shields.io/github/v/tag/conao3/eglot-lsp-settings.el" alt="Latest tag"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/eglot-lsp-settings.el" alt="License"></a> <a href="eglot-lsp-settings.el"><img src="https://img.shields.io/badge/Emacs-31.1%2B-7F5AB6" alt="Emacs 31.1+"></a> <a href="https://github.com/conao3/eglot-lsp-settings.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/eglot-lsp-settings.el?style=flat" alt="GitHub stars"></a></p>
+
+#+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#configuration">Configuration</a> | <a href="#license">License</a></p>
+
+#+html: <h1>eglot-lsp-settings.el</h1>
 
 * Overview
 
