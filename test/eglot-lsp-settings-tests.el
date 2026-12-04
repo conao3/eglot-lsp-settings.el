@@ -421,6 +421,7 @@ Return the value the callback received."
      (let ((default-directory "/ssh:host:/tmp/"))
        (eglot-lsp-settings-setup))
      (let ((default-directory temporary-file-directory)
+           (exec-path nil)
            (contact (cdr (eglot-lsp-settings-tests--entry 'go-mode))))
        (list (equal (car (funcall contact)) (expand-file-name "gopls" dir))
              (let ((default-directory "/ssh:host:/tmp/"))
@@ -582,7 +583,7 @@ recorded instead of run."
      (nreverse results))))
 
 (defun eglot-lsp-settings-tests--list-status (name)
-  "Return the visible Status cell for server NAME in the current buffer."
+  "Return the visible Status cell for server NAME in the server list."
   (with-current-buffer eglot-lsp-settings--list-buffer-name
     (save-excursion
       (goto-char (point-min))
