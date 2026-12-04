@@ -251,12 +251,15 @@ The source prefix is left out when SOURCE is the default source."
       name
     (format "%s:%s" source name)))
 
+(defconst eglot-lsp-settings--source-prefix "\\`\\(vim-lsp-settings\\|mason\\):"
+  "Pattern for a source prefix in a server spec.")
+
 (defun eglot-lsp-settings--parse-spec (spec &optional installed)
   "Return (SOURCE . NAME) for the server name string SPEC.
 An unqualified name uses the default source before the other source.
 When INSTALLED is non-nil, look for an installed server.  Otherwise,
 look in the loaded registries."
-  (let* ((explicit (string-match "\\`\\(vim-lsp-settings\\|mason\\):" spec))
+  (let* ((explicit (string-match eglot-lsp-settings--source-prefix spec))
          (name (if explicit (substring spec (match-end 0)) spec))
          (default eglot-lsp-settings-default-source)
          (other (car (remq default eglot-lsp-settings--sources)))
@@ -1031,6 +1034,17 @@ When both registries are unavailable, report why."
     (user-error "No servers to choose from"))
   (completing-read prompt servers nil t))
 
+(defun eglot-lsp-settings--prepare-install (spec)
+  "Resolve SPEC to a source and name, fetching the registries as needed."
+  (pcase-let* ((`(,source . ,name) (eglot-lsp-settings--parse-spec spec)))
+    (vow-wait (eglot-lsp-settings--prepare source))
+    (if (or (string-match-p eglot-lsp-settings--source-prefix spec)
+            (eglot-lsp-settings--known-p source name))
+        (cons source name)
+      (let ((other (car (remq source eglot-lsp-settings--sources))))
+        (vow-wait (eglot-lsp-settings--prepare other))
+        (eglot-lsp-settings--parse-spec spec)))))
+
 ;;;###autoload
 (defun eglot-lsp-settings-install-server (spec &optional callback)
   "Install the language server SPEC.
@@ -1048,10 +1062,7 @@ non-nil when the installation succeeded and nil when it failed."
                             (let ((p (eglot-lsp-settings--parse-spec s)))
                               (eglot-lsp-settings--installed-p (car p) (cdr p))))
                           (eglot-lsp-settings--candidates))))))
-  (let* ((parsed (eglot-lsp-settings--parse-spec spec))
-         (source (car parsed))
-         (name (cdr parsed)))
-    (vow-wait (eglot-lsp-settings--prepare source))
+  (pcase-let* ((`(,source . ,name) (eglot-lsp-settings--prepare-install spec)))
     (when (eglot-lsp-settings--installed-p source name)
       (user-error "%s is already installed" spec))
     (when (called-interactively-p 'interactive)
@@ -1076,25 +1087,25 @@ non-nil when the installation succeeded and nil when it failed."
     (eglot-lsp-settings--register)
     (message "%s is uninstalled" spec)))
 
-(defun eglot-lsp-settings--outdated-p (source name)
-  "Return non-nil if installed server NAME from SOURCE has a newer install.
-For mason-registry, the registry version differs from the installed
-version.  For vim-lsp-settings, the installer script changed."
-  (let ((marker (eglot-lsp-settings--read-marker source name)))
-    (pcase source
-      ('mason
-       (let ((pkg (and (file-exists-p (eglot-lsp-settings--mason-file))
-                       (cdr (assoc name (eglot-lsp-settings--mason-registry))))))
-         (and pkg
-              (not (equal (plist-get marker :version)
-                          (plist-get (eglot-lsp-settings--purl
-                                      (plist-get (plist-get pkg :source) :id))
-                                     :version))))))
-      ('vim-lsp-settings
-       (let ((script (eglot-lsp-settings--installer name)))
-         (and script
-              (not (equal (plist-get marker :installer-sha256)
-                          (eglot-lsp-settings--file-sha256 script)))))))))
+(defun eglot-lsp-settings--update-status (source name)
+  "Return the update status of installed server NAME from SOURCE.
+Return `outdated' if its registry version or installer hash differs,
+`current' if it matches, or `unavailable' if it cannot be checked."
+  (let* ((marker (eglot-lsp-settings--read-marker source name))
+         (key (if (eq source 'mason) :version :installer-sha256))
+         (latest
+          (pcase source
+            ('mason
+             (when-let* (((file-exists-p (eglot-lsp-settings--mason-file)))
+                         (pkg (cdr (assoc name (eglot-lsp-settings--mason-registry))))
+                         (id (plist-get (plist-get pkg :source) :id)))
+               (plist-get (eglot-lsp-settings--purl id) :version)))
+            ('vim-lsp-settings
+             (when-let* ((script (eglot-lsp-settings--installer name)))
+               (eglot-lsp-settings--file-sha256 script))))))
+    (cond ((null latest) 'unavailable)
+          ((equal (plist-get marker key) latest) 'current)
+          (t 'outdated))))
 
 ;;;###autoload
 (defun eglot-lsp-settings-update-server (spec &optional force)
@@ -1111,22 +1122,35 @@ With FORCE (interactively, a prefix argument), reinstall it anyway."
          (name (cdr parsed)))
     (unless (eglot-lsp-settings--installed-p source name)
       (user-error "%s is not installed" spec))
-    (if (or force (eglot-lsp-settings--outdated-p source name))
-        (eglot-lsp-settings--enqueue source name nil)
-      (message "%s is up to date" spec))))
+    (pcase (if force 'outdated (eglot-lsp-settings--update-status source name))
+      ('outdated (eglot-lsp-settings--enqueue source name nil))
+      ('current (message "%s is up to date" spec))
+      ('unavailable (message "Cannot check updates for %s. Run M-x eglot-lsp-settings-update-registry."
+                             spec)))))
 
 ;;;###autoload
 (defun eglot-lsp-settings-update-all-servers ()
   "Reinstall every installed server for which a newer install is available."
   (interactive)
-  (let ((outdated (cl-remove-if-not (lambda (s) (eglot-lsp-settings--outdated-p (car s) (cdr s)))
-                                    (eglot-lsp-settings--installed-servers))))
-    (if (null outdated)
-        (message "All servers are up to date")
-      (dolist (s outdated)
-        (eglot-lsp-settings--enqueue (car s) (cdr s) nil))
-      (message "Updating %s"
-               (mapconcat (lambda (s) (eglot-lsp-settings--format-spec (car s) (cdr s))) outdated ", ")))))
+  (let (outdated unavailable)
+    (pcase-dolist (`(,source . ,name) (eglot-lsp-settings--installed-servers))
+      (pcase (eglot-lsp-settings--update-status source name)
+        ('outdated
+         (eglot-lsp-settings--enqueue source name nil)
+         (push (eglot-lsp-settings--format-spec source name) outdated))
+        ('unavailable
+         (push (eglot-lsp-settings--format-spec source name) unavailable))))
+    (if (or outdated unavailable)
+        (message "%s"
+                 (string-join
+                  (delq nil
+                        (list (when outdated
+                                (format "Updating %s." (string-join (nreverse outdated) ", ")))
+                              (when unavailable
+                                (format "Cannot check updates for %s. Run M-x eglot-lsp-settings-update-registry."
+                                        (string-join (nreverse unavailable) ", ")))))
+                  " "))
+      (message "All servers are up to date"))))
 
 ;;;###autoload (autoload 'eglot-lsp-settings-update-registry "eglot-lsp-settings" "Update vim-lsp-settings and mason-registry, fetching them if missing." t)
 (vow-defun eglot-lsp-settings-update-registry ()
@@ -1167,7 +1191,7 @@ value is a vow that is fulfilled when the installs are queued."
   "Fetch the needed registries and queue the missing ensured servers."
   (let ((sources (delete-dups
                   (mapcar (lambda (spec)
-                            (if (string-match "\\`\\(vim-lsp-settings\\|mason\\):" spec)
+                            (if (string-match eglot-lsp-settings--source-prefix spec)
                                 (intern (match-string 1 spec))
                               'all))
                           eglot-lsp-settings-ensure-servers))))

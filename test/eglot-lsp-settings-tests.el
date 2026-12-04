@@ -444,10 +444,10 @@ Return the value the callback received."
        (list first after-fail second
              (eglot-lsp-settings--installed-servers)
              (and (eglot-lsp-settings--executable 'vim-lsp-settings "gopls") t)
-             (eglot-lsp-settings--outdated-p 'vim-lsp-settings "gopls")
+             (eglot-lsp-settings--update-status 'vim-lsp-settings "gopls")
              (progn
                (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "exit 0\n"))
-               (eglot-lsp-settings--outdated-p 'vim-lsp-settings "gopls")))))))
+               (eglot-lsp-settings--update-status 'vim-lsp-settings "gopls")))))))
 
 (defun eglot-lsp-settings-tests--installer-command (text)
   "Return the installer command line for a script whose content is TEXT."
@@ -501,7 +501,7 @@ Return the value the callback received."
                    (and (file-symlink-p (expand-file-name "bin/pyright-langserver"
                                                           (eglot-lsp-settings--server-dir 'mason "pyright")))
                         t)
-                   (eglot-lsp-settings--outdated-p 'mason "pyright"))))
+                   (eglot-lsp-settings--update-status 'mason "pyright"))))
        (delete-directory stub t)))))
 
 (defun eglot-lsp-settings-tests--ensure-fresh ()
@@ -562,13 +562,13 @@ recorded instead of run."
 
 (cort-deftest eglot-lsp-settings/install
               '((:equal (eglot-lsp-settings-tests--failed-then-ok)
-                        '(nil (nil nil) t ((vim-lsp-settings . "gopls")) t nil t))
+                        '(nil (nil nil) t ((vim-lsp-settings . "gopls")) t current outdated))
                 (:equal (eglot-lsp-settings-tests--ensure)
                         '(1 ((vim-lsp-settings . "gopls") (vim-lsp-settings . "texlab")) (nil nil)))
                 (:equal (eglot-lsp-settings-tests--mason-mock-install)
                         '(t (:source mason :name "pyright" :version "1.1.414" :lspconfig "pyright"
                                      :bins ("pyright" "pyright-langserver"))
-                            t nil))
+                            t current))
                 (:equal (eglot-lsp-settings-tests--ensure-fresh)
                         '((mason . "pyright") (vim-lsp-settings . "gopls")))
                 (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls") t))))
@@ -611,6 +611,55 @@ recorded instead of run."
                  (eglot-lsp-settings-uninstall-server "gopls")
                  (list before after (eglot-lsp-settings-tests--list-status "gopls")))))
          (kill-buffer eglot-lsp-settings--list-buffer-name))))))
+
+(defun eglot-lsp-settings-tests--install-resolution (spec)
+  "Return the registry preparations and install queued for SPEC."
+  (eglot-lsp-settings-tests--with-dir
+   (delete-file (eglot-lsp-settings--mason-file))
+   (let (preparations queued)
+     (cl-letf (((symbol-function 'eglot-lsp-settings--prepare)
+                (lambda (source &optional _)
+                  (push source preparations)
+                  (when (eq source 'mason)
+                    (copy-file (expand-file-name "mason-registry.json"
+                                                 eglot-lsp-settings-tests--fixtures)
+                               (eglot-lsp-settings--mason-file)))
+                  (vow-resolved t)))
+               ((symbol-function 'eglot-lsp-settings--enqueue)
+                (lambda (source name _) (setq queued (cons source name)))))
+       (eglot-lsp-settings-install-server spec))
+     (list (nreverse preparations) queued))))
+
+(defun eglot-lsp-settings-tests--update-reports ()
+  "Return update messages and queued updates for a partial registry."
+  (eglot-lsp-settings-tests--with-dir
+   (eglot-lsp-settings-tests--fake-server 'mason "pyright" "pyright-langserver")
+   (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls")
+   (with-temp-file (expand-file-name "installer/install-gopls.sh"
+                                    (eglot-lsp-settings--repository-dir))
+     (insert "exit 0\n"))
+   (delete-file (eglot-lsp-settings--mason-file))
+   (let (messages queued)
+     (cl-letf (((symbol-function 'message)
+                (lambda (fmt &rest args) (push (apply #'format fmt args) messages)))
+               ((symbol-function 'eglot-lsp-settings--enqueue)
+                (lambda (source name _) (push (cons source name) queued))))
+       (eglot-lsp-settings-update-server "mason:pyright")
+       (eglot-lsp-settings-update-all-servers)
+       (eglot-lsp-settings-update-server "mason:pyright" t))
+     (list (nreverse messages) (nreverse queued)))))
+
+(cort-deftest eglot-lsp-settings/registry-resolution
+  '((:equal (eglot-lsp-settings-tests--install-resolution "pyright")
+            '((vim-lsp-settings mason) (mason . "pyright")))
+    (:equal (eglot-lsp-settings-tests--install-resolution "mason:pyright")
+            '((mason) (mason . "pyright")))
+    (:equal (eglot-lsp-settings-tests--install-resolution "gopls")
+            '((vim-lsp-settings) (vim-lsp-settings . "gopls")))
+    (:equal (eglot-lsp-settings-tests--update-reports)
+            '(("Cannot check updates for mason:pyright. Run M-x eglot-lsp-settings-update-registry."
+               "Updating gopls. Cannot check updates for mason:pyright. Run M-x eglot-lsp-settings-update-registry.")
+              ((vim-lsp-settings . "gopls") (mason . "pyright"))))))
 
 (defun eglot-lsp-settings-tests--offline-mason ()
   "Return the status of an installed Mason server with its registry unavailable."
