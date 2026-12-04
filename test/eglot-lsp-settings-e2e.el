@@ -86,7 +86,8 @@ and the workspace settings sent to the server."
   "Install gopls from vim-lsp-settings, start it, and return facts about it."
   (if (not (executable-find "go"))
       'skipped
-    (eglot-lsp-settings-e2e--install "gopls")
+    (unless (eq t (eglot-lsp-settings-e2e--install "gopls"))
+      (error "gopls installation failed"))
     (let* ((project (make-temp-file "eglot-lsp-settings-go-" t))
            (default-directory (file-name-as-directory project)))
       (call-process "go" nil nil nil "mod" "init" "example.com/t")
@@ -100,7 +101,8 @@ and the workspace settings sent to the server."
   "Install pyright from mason-registry, start it, and return facts about it."
   (if (not (executable-find "npm"))
       'skipped
-    (eglot-lsp-settings-e2e--install "mason:pyright")
+    (unless (eq t (eglot-lsp-settings-e2e--install "mason:pyright"))
+      (error "pyright installation failed"))
     (let* ((project (make-temp-file "eglot-lsp-settings-py-" t))
            (default-directory (file-name-as-directory project)))
       (with-temp-file "main.py" (insert "print(1)\n"))

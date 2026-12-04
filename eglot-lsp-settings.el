@@ -251,20 +251,25 @@ The source prefix is left out when SOURCE is the default source."
       name
     (format "%s:%s" source name)))
 
-(defun eglot-lsp-settings--parse-spec (spec)
+(defun eglot-lsp-settings--parse-spec (spec &optional installed)
   "Return (SOURCE . NAME) for the server name string SPEC.
-A name without a source prefix uses `eglot-lsp-settings-default-source'
-when that source has it, and the other source when only that one has
-it."
-  (if (string-match "\\`\\(vim-lsp-settings\\|mason\\):\\(.+\\)\\'" spec)
-      (cons (intern (match-string 1 spec)) (match-string 2 spec))
-    (let* ((default eglot-lsp-settings-default-source)
-           (other (car (remq default eglot-lsp-settings--sources))))
-      (cons (if (and (not (eglot-lsp-settings--known-p default spec))
-                     (eglot-lsp-settings--known-p other spec))
-                other
-              default)
-            spec))))
+An unqualified name uses the default source before the other source.
+When INSTALLED is non-nil, look for an installed server.  Otherwise,
+look in the loaded registries."
+  (let* ((explicit (string-match "\\`\\(vim-lsp-settings\\|mason\\):" spec))
+         (name (if explicit (substring spec (match-end 0)) spec))
+         (default eglot-lsp-settings-default-source)
+         (other (car (remq default eglot-lsp-settings--sources)))
+         (known (if installed #'eglot-lsp-settings--installed-p
+                  #'eglot-lsp-settings--known-p)))
+    (unless (string-match-p "\\`[[:alnum:]_+-][[:alnum:]_.+-]*\\'" name)
+      (user-error "Invalid server name: %s" spec))
+    (cons (cond (explicit (intern (match-string 1 spec)))
+                ((and (not (funcall known default name))
+                      (funcall known other name))
+                 other)
+                (t default))
+          name)))
 
 (defun eglot-lsp-settings--known-p (source name)
   "Return non-nil if SOURCE has a server NAME in its loaded registry."
@@ -831,17 +836,33 @@ Each patched file is written to the installer output."
 (defun eglot-lsp-settings--enqueue (source name callback)
   "Queue the install of NAME from SOURCE and start it if the queue is idle.
 CALLBACK is called with non-nil on success and nil on failure."
-  (unless (or (equal (cons source name) (and eglot-lsp-settings--current
-                                             (plist-get eglot-lsp-settings--current :key)))
-              (cl-find (cons source name) eglot-lsp-settings--queue
-                       :key (lambda (j) (plist-get j :key)) :test #'equal))
-    (setq eglot-lsp-settings--queue
-          (append eglot-lsp-settings--queue
-                  (list (list :key (cons source name) :callback callback)))))
-  (unless eglot-lsp-settings--worker
-    (setq eglot-lsp-settings--worker
-          (vow-finally (eglot-lsp-settings--drain)
-                       (lambda () (setq eglot-lsp-settings--worker nil))))))
+  (let* ((key (cons source name))
+         (job (or (and (equal key (plist-get eglot-lsp-settings--current :key))
+                       eglot-lsp-settings--current)
+                  (cl-find key eglot-lsp-settings--queue
+                           :key (lambda (job) (plist-get job :key)) :test #'equal))))
+    (if job
+        (when callback
+          (plist-put job :callbacks (cons callback (plist-get job :callbacks))))
+      (setq eglot-lsp-settings--queue
+            (append eglot-lsp-settings--queue
+                    (list (list :key key :callbacks (and callback (list callback))))))))
+  (eglot-lsp-settings--start-worker))
+
+(defun eglot-lsp-settings--start-worker ()
+  "Start processing the installation queue if it has no worker."
+  (when (and eglot-lsp-settings--queue (not eglot-lsp-settings--worker))
+    (let ((buffer (generate-new-buffer " *eglot-lsp-settings worker*")))
+      (setq eglot-lsp-settings--worker
+            (vow-finally
+             (vow-then (vow-resolved nil)
+                       (lambda (_)
+                         (with-current-buffer buffer
+                           (eglot-lsp-settings--drain))))
+             (lambda ()
+               (kill-buffer buffer)
+               (setq eglot-lsp-settings--worker nil)
+               (eglot-lsp-settings--start-worker)))))))
 
 (vow-defun eglot-lsp-settings--drain ()
   "Run the queued installs one at a time until the queue is empty."
@@ -850,16 +871,24 @@ CALLBACK is called with non-nil on success and nil on failure."
            (source (car (plist-get job :key)))
            (name (cdr (plist-get job :key)))
            (spec (eglot-lsp-settings--format-spec source name))
-           (plan (condition-case err
-                     (eglot-lsp-settings--plan source name)
-                   ((error user-error)
-                    (eglot-lsp-settings--log-insert
-                     (format "\nCannot install %s: %s\n" spec (error-message-string err)))
-                    (message "Cannot install %s: %s" spec (error-message-string err))
-                    nil)))
-           (ok (and plan (vow-await (eglot-lsp-settings--install job plan)))))
-      (when (plist-get job :callback)
-        (funcall (plist-get job :callback) ok)))))
+           (ok (unwind-protect
+                   (progn
+                     (setq eglot-lsp-settings--current job)
+                     (condition-case err
+                         (vow-await (eglot-lsp-settings--install
+                                     job (eglot-lsp-settings--plan source name)))
+                       (error
+                        (eglot-lsp-settings--log-insert
+                         (format "\nCannot install %s: %s\n" spec (error-message-string err)))
+                        (message "Cannot install %s: %s" spec (error-message-string err))
+                        nil)))
+                 (setq eglot-lsp-settings--current nil))))
+      (dolist (callback (reverse (plist-get job :callbacks)))
+        (condition-case err
+            (funcall callback ok)
+          (error
+           (message "eglot-lsp-settings: callback for %s failed: %s"
+                    spec (error-message-string err))))))))
 
 (defun eglot-lsp-settings--run-command (command dir)
   "Run COMMAND in DIR, writing its output to the installer output.
@@ -890,6 +919,22 @@ COMMAND exits with code 0 and rejected with
                                                     (format "%s exited with %s" (car command)
                                                             (process-exit-status proc)))))))))))))
 
+(defun eglot-lsp-settings--make-directories-writable (dir)
+  "Give the owner access to DIR and its real subdirectories."
+  (unless (file-symlink-p dir)
+    (set-file-modes dir (logior (file-modes dir) #o700))
+    (dolist (file (directory-files dir t directory-files-no-dot-files-regexp))
+      (when (and (not (file-symlink-p file)) (file-directory-p file))
+        (eglot-lsp-settings--make-directories-writable file)))))
+
+(defun eglot-lsp-settings--delete-install-directory (dir)
+  "Delete a server install DIR, including any read-only directories."
+  (condition-case nil
+      (delete-directory dir t)
+    (permission-denied
+     (eglot-lsp-settings--make-directories-writable dir)
+     (delete-directory dir t))))
+
 (vow-defun eglot-lsp-settings--install (job plan)
   "Install JOB with install PLAN.
 Return a vow for non-nil on success and nil on failure."
@@ -897,19 +942,21 @@ Return a vow for non-nil on success and nil on failure."
          (name (cdr (plist-get job :key)))
          (spec (eglot-lsp-settings--format-spec source name))
          (dir (eglot-lsp-settings--server-dir source name))
-         (backup (and (eglot-lsp-settings--installed-p source name)
-                      (make-temp-name (concat dir ".previous-"))))
-         (ok nil))
-    (setq eglot-lsp-settings--current job)
-    (if backup
-        (rename-file dir backup)
-      (when (file-exists-p dir)
-        (delete-directory dir t)))
-    (make-directory dir t)
-    (eglot-lsp-settings--log-insert
-     (format "\nInstalling %s\n  %s\n  directory: %s\n\n" spec (plist-get plan :describe) dir))
+         backup replacing ok)
     (condition-case err
         (progn
+          (if (eglot-lsp-settings--installed-p source name)
+              (let ((path (make-temp-name
+                           (expand-file-name ".previous-" (file-name-directory dir)))))
+                (rename-file dir path)
+                (setq backup path))
+            (when (file-exists-p dir)
+              (eglot-lsp-settings--delete-install-directory dir)))
+          (setq replacing t)
+          (make-directory dir t)
+          (eglot-lsp-settings--log-insert
+           (format "\nInstalling %s\n  %s\n  directory: %s\n\n" spec
+                   (plist-get plan :describe) dir))
           (dolist (step (plist-get plan :steps))
             (if (functionp step)
                 (funcall step dir)
@@ -919,14 +966,10 @@ Return a vow for non-nil on success and nil on failure."
               (prin1 (append (list :source source :name name) (plist-get plan :marker))
                      (current-buffer)))
             (insert "\n"))
-          (when backup (delete-directory backup t))
-          (eglot-lsp-settings--log-insert (format "\n%s is installed.\n" spec))
-          (eglot-lsp-settings--register)
-          (message "%s is installed" spec)
           (setq ok t))
-      ((error user-error)
-       (when (file-exists-p dir)
-         (delete-directory dir t))
+      (error
+       (when (and replacing (file-exists-p dir))
+         (eglot-lsp-settings--delete-install-directory dir))
        (when backup
          (rename-file backup dir))
        (eglot-lsp-settings--log-insert
@@ -934,7 +977,16 @@ Return a vow for non-nil on success and nil on failure."
                 (if (eq (car err) 'eglot-lsp-settings-step-failed) (cadr err) (error-message-string err))
                 (if backup "  The previous install is kept." "")))
        (message "Failed to install %s; see %s" spec eglot-lsp-settings-buffer-name)))
-    (setq eglot-lsp-settings--current nil)
+    (when ok
+      (when backup
+        (condition-case err
+            (eglot-lsp-settings--delete-install-directory backup)
+          (file-error
+           (eglot-lsp-settings--log-insert
+            (format "\nCannot remove previous install: %s\n" (error-message-string err))))))
+      (eglot-lsp-settings--log-insert (format "\n%s is installed.\n" spec))
+      (eglot-lsp-settings--register)
+      (message "%s is installed" spec))
     ok))
 
 
@@ -948,16 +1000,18 @@ Fetch it when it is missing, asking first unless NOCONFIRM is non-nil."
     ('mason (eglot-lsp-settings--ensure-mason-registry noconfirm))))
 
 (defun eglot-lsp-settings--prepare-all ()
-  "Fetch the missing registries after asking, skipping a declined one.
-Wait until the fetches finish.  Signal a `user-error' when no registry
-is available."
-  (let (declined)
+  "Fetch the missing registries after asking and wait for the fetches.
+When both registries are unavailable, report why."
+  (let (failures)
     (dolist (source eglot-lsp-settings--sources)
-      (condition-case nil
+      (condition-case err
           (vow-wait (eglot-lsp-settings--prepare source))
-        (user-error (push source declined))))
-    (when (= (length declined) (length eglot-lsp-settings--sources))
-      (user-error "No registry is available"))))
+        (error (push (error-message-string err) failures))))
+    (when failures
+      (let ((details (string-join (reverse failures) "; ")))
+        (if (= (length failures) (length eglot-lsp-settings--sources))
+            (user-error "No registry is available: %s" details)
+          (message "eglot-lsp-settings: %s" details))))))
 
 (defun eglot-lsp-settings--candidates ()
   "Return the installable server names of the fetched registries."
@@ -1011,11 +1065,13 @@ non-nil when the installation succeeded and nil when it failed."
           "Uninstall server: "
           (mapcar (lambda (s) (eglot-lsp-settings--format-spec (car s) (cdr s)))
                   (eglot-lsp-settings--installed-servers)))))
-  (let* ((parsed (eglot-lsp-settings--parse-spec spec))
+  (let* ((parsed (eglot-lsp-settings--parse-spec spec t))
          (dir (eglot-lsp-settings--server-dir (car parsed) (cdr parsed))))
-    (unless (file-exists-p dir)
+    (when (equal parsed (plist-get eglot-lsp-settings--current :key))
+      (user-error "%s is being installed" spec))
+    (unless (eglot-lsp-settings--installed-p (car parsed) (cdr parsed))
       (user-error "%s is not installed" spec))
-    (delete-directory dir t)
+    (eglot-lsp-settings--delete-install-directory dir)
     (eglot-lsp-settings--register)
     (message "%s is uninstalled" spec)))
 
@@ -1026,7 +1082,8 @@ version.  For vim-lsp-settings, the installer script changed."
   (let ((marker (eglot-lsp-settings--read-marker source name)))
     (pcase source
       ('mason
-       (let ((pkg (cdr (assoc name (eglot-lsp-settings--mason-registry)))))
+       (let ((pkg (and (file-exists-p (eglot-lsp-settings--mason-file))
+                       (cdr (assoc name (eglot-lsp-settings--mason-registry))))))
          (and pkg
               (not (equal (plist-get marker :version)
                           (plist-get (eglot-lsp-settings--purl
@@ -1048,7 +1105,7 @@ With FORCE (interactively, a prefix argument), reinstall it anyway."
           (mapcar (lambda (s) (eglot-lsp-settings--format-spec (car s) (cdr s)))
                   (eglot-lsp-settings--installed-servers)))
          current-prefix-arg))
-  (let* ((parsed (eglot-lsp-settings--parse-spec spec))
+  (let* ((parsed (eglot-lsp-settings--parse-spec spec t))
          (source (car parsed))
          (name (cdr parsed)))
     (unless (eglot-lsp-settings--installed-p source name)
@@ -1079,9 +1136,11 @@ The update runs in the background; the return value is a vow."
     (if (not (file-directory-p dir))
         (vow-await (eglot-lsp-settings--ensure-repository))
       (let ((default-directory (file-name-as-directory dir)))
-        (vow-await (vow-process "git" "pull" "--ff-only")))))
+        (vow-await (vow-process "git" "pull" "--ff-only"))
+        (setq eglot-lsp-settings--registry-cache nil))))
+  (eglot-lsp-settings--refresh-list)
   (vow-await (eglot-lsp-settings--fetch-mason-registry))
-  (setq eglot-lsp-settings--registry-cache nil)
+  (eglot-lsp-settings--refresh-list)
   (message "vim-lsp-settings is at %s and mason-registry is updated"
            (substring (or (eglot-lsp-settings--repository-commit) "unknown") 0 7)))
 
@@ -1132,6 +1191,16 @@ value is a vow that is fulfilled when the installs are queued."
 
 ;;; Server list
 
+(defconst eglot-lsp-settings--list-buffer-name "*eglot-lsp-settings servers*"
+  "Name of the buffer that lists language servers.")
+
+(defun eglot-lsp-settings--refresh-list ()
+  "Refresh the server list when its buffer is open."
+  (when-let* ((buffer (get-buffer eglot-lsp-settings--list-buffer-name)))
+    (with-current-buffer buffer
+      (when (derived-mode-p 'eglot-lsp-settings-list-mode)
+        (tabulated-list-print t)))))
+
 (defun eglot-lsp-settings--list-entries ()
   "Return the `tabulated-list-entries' of the server list."
   (let ((installed (eglot-lsp-settings--installed-servers))
@@ -1163,6 +1232,17 @@ value is a vow that is fulfilled when the installs are queued."
                               (string-join (plist-get pkg :languages) " ")
                               (car (split-string (or (plist-get pkg :description) "") "\n"))))
                 entries))))
+    (pcase-dolist (`(,source . ,name) installed)
+      (unless (assoc (cons source name) entries)
+        (let ((settings (eglot-lsp-settings--installed-settings source name)))
+          (push (list (cons source name)
+                      (vector (eglot-lsp-settings--format-spec source name)
+                              "installed"
+                              (if (or (plist-get settings :initialization-options)
+                                      (plist-get settings :workspace-configuration))
+                                  "yes" "")
+                              (string-join (plist-get settings :filetypes) " ") ""))
+                entries))))
     (nreverse entries)))
 
 (define-derived-mode eglot-lsp-settings-list-mode tabulated-list-mode "LSP-Servers"
@@ -1173,19 +1253,21 @@ value is a vow that is fulfilled when the installs are queued."
                                ("Languages" 30 t)
                                ("Description" 0 nil)])
   (setq tabulated-list-sort-key '("Server"))
-  (add-hook 'tabulated-list-revert-hook
-            (lambda () (setq tabulated-list-entries (eglot-lsp-settings--list-entries)))
-            nil t)
+  (setq tabulated-list-entries #'eglot-lsp-settings--list-entries)
   (tabulated-list-init-header))
 
 ;;;###autoload
 (defun eglot-lsp-settings-list-servers ()
   "Show the language servers of both install sources and their status."
   (interactive)
-  (eglot-lsp-settings--prepare-all)
-  (with-current-buffer (get-buffer-create "*eglot-lsp-settings servers*")
+  (condition-case err
+      (eglot-lsp-settings--prepare-all)
+    (user-error
+     (unless (eglot-lsp-settings--installed-servers)
+       (signal (car err) (cdr err)))
+     (message "%s" (error-message-string err))))
+  (with-current-buffer (get-buffer-create eglot-lsp-settings--list-buffer-name)
     (eglot-lsp-settings-list-mode)
-    (setq tabulated-list-entries (eglot-lsp-settings--list-entries))
     (tabulated-list-print)
     (pop-to-buffer (current-buffer))))
 
@@ -1262,23 +1344,16 @@ The filetypes \"*\" and \"_\", which stand for any file, have none."
              when (file-executable-p path) return path)))
 
 (defun eglot-lsp-settings--contact (source name)
-  "Return the Eglot contact of installed server NAME from SOURCE, or nil.
-The contact is a function that starts the installed program for a
-local project and the program of the same name on the remote host for
-a remote project."
+  "Return the local Eglot command of installed server NAME from SOURCE."
   (when-let* ((path (eglot-lsp-settings--executable source name)))
     (let* ((settings (eglot-lsp-settings--installed-settings source name))
-           (init (plist-get settings :initialization-options))
-           (rest (append (plist-get settings :args)
-                         (when init (list :initializationOptions init)))))
-      (eglot-lsp-settings--contact-function path rest))))
+           (init (plist-get settings :initialization-options)))
+      (cons path (append (plist-get settings :args)
+                         (when init (list :initializationOptions init)))))))
 
-(defun eglot-lsp-settings--contact-function (path rest)
-  "Return an Eglot contact function for the program PATH with REST.
-REST is the arguments followed by the contact keywords."
-  (lambda (&rest _)
-    (cons (if (file-remote-p default-directory) (file-name-nondirectory path) path)
-          rest)))
+(defun eglot-lsp-settings--remote-command (command)
+  "Return COMMAND with its program name resolved on the remote host."
+  (cons (file-name-nondirectory (car command)) (cdr command)))
 
 (defun eglot-lsp-settings--filetypes (source name)
   "Return the Vim filetypes installed server NAME from SOURCE handles."
@@ -1311,14 +1386,12 @@ get an `eglot-alternatives' contact."
       (mapcar (lambda (group)
                 (let ((contacts (car group)))
                   (cons (cdr group)
-                        (if (cdr contacts)
-                            (let ((chooser (eglot-alternatives
-                                            (mapcar (lambda (c) (funcall c)) contacts))))
-                              (lambda (&rest args)
-                                (if (file-remote-p default-directory)
-                                    (funcall (car contacts))
-                                  (apply chooser args))))
-                          (car contacts)))))
+                        (let ((choose (and (cdr contacts) (eglot-alternatives contacts))))
+                          (lambda (&rest args)
+                            (cond ((file-remote-p default-directory)
+                                   (eglot-lsp-settings--remote-command (car contacts)))
+                                  (choose (apply choose args))
+                                  (t (car contacts))))))))
               (nreverse groups)))))
 
 (defun eglot-lsp-settings--server-name (server)
@@ -1395,6 +1468,7 @@ Return the installed servers as a list of (SOURCE . NAME)."
         (setq-default eglot-workspace-configuration
                       #'eglot-lsp-settings-workspace-configuration))
       (add-hook 'hack-local-variables-hook #'eglot-lsp-settings--merge-local-configuration))
+    (eglot-lsp-settings--refresh-list)
     servers))
 
 ;;;###autoload

@@ -55,6 +55,7 @@ mason-registry/registry.json from the fixtures."
           (eglot-lsp-settings--added-programs nil)
           (eglot-lsp-settings--queue nil)
           (eglot-lsp-settings--current nil)
+          (eglot-lsp-settings--worker nil)
           (eglot-lsp-settings-default-source 'vim-lsp-settings)
           (eglot-lsp-settings-ensure-servers nil)
           (eglot-server-programs eglot-server-programs)
@@ -412,6 +413,23 @@ Return the value the callback received."
                         '((mason . "pyright") (:python (:analysis (:useLibraryCodeForTypes t)))))))
 
 
+(defun eglot-lsp-settings-tests--remote-setup ()
+  "Resolve two Go servers locally after setup in a remote buffer."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((dir (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls")))
+     (eglot-lsp-settings-tests--fake-server 'mason "gopls" nil '(:lspconfig "gopls"))
+     (let ((default-directory "/ssh:host:/tmp/"))
+       (eglot-lsp-settings-setup))
+     (let ((default-directory temporary-file-directory)
+           (contact (cdr (eglot-lsp-settings-tests--entry 'go-mode))))
+       (list (equal (car (funcall contact)) (expand-file-name "gopls" dir))
+             (let ((default-directory "/ssh:host:/tmp/"))
+               (car (funcall contact))))))))
+
+(cort-deftest eglot-lsp-settings/remote-setup
+  '((:equal (eglot-lsp-settings-tests--remote-setup) '(t "gopls"))))
+
+
 ;;; Install
 
 (defun eglot-lsp-settings-tests--failed-then-ok ()
@@ -546,6 +564,104 @@ recorded instead of run."
                 (:equal (eglot-lsp-settings-tests--ensure-fresh)
                         '((mason . "pyright") (vim-lsp-settings . "gopls")))
                 (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls")))))
+
+
+(defun eglot-lsp-settings-tests--queue-callbacks ()
+  "Return the callbacks delivered by an install started from a killed buffer."
+  (eglot-lsp-settings-tests--with-dir
+   (with-temp-file (expand-file-name "installer/install-gopls.sh"
+                                    (eglot-lsp-settings--repository-dir))
+     (insert "sleep 0.2\nprintf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n"))
+   (let (results)
+     (with-temp-buffer
+       (eglot-lsp-settings-install-server
+        "gopls" (lambda (ok) (push (list 'first ok) results)
+                  (error "Callback failed"))))
+     (eglot-lsp-settings-install-server "gopls" (lambda (ok) (push (list 'second ok) results)))
+     (vow-wait eglot-lsp-settings--worker 5)
+     (nreverse results))))
+
+(defun eglot-lsp-settings-tests--list-status (name)
+  "Return the visible Status cell for server NAME in the current buffer."
+  (with-current-buffer eglot-lsp-settings--list-buffer-name
+    (save-excursion
+      (goto-char (point-min))
+      (when (re-search-forward (concat "^" (regexp-quote name) "[[:blank:]]") nil t)
+        (aref (tabulated-list-get-entry) 1)))))
+
+(defun eglot-lsp-settings-tests--live-list ()
+  "Return the list status before install, after install and after uninstall."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((eglot-lsp-settings--list-buffer-name " *test server list*"))
+     (save-window-excursion
+       (unwind-protect
+           (progn
+             (eglot-lsp-settings-list-servers)
+             (let ((before (eglot-lsp-settings-tests--list-status "gopls")))
+               (eglot-lsp-settings-tests--install "gopls" "printf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n")
+               (let ((after (eglot-lsp-settings-tests--list-status "gopls")))
+                 (eglot-lsp-settings-uninstall-server "gopls")
+                 (list before after (eglot-lsp-settings-tests--list-status "gopls")))))
+         (kill-buffer eglot-lsp-settings--list-buffer-name))))))
+
+(defun eglot-lsp-settings-tests--offline-mason ()
+  "Return the status of an installed Mason server with its registry unavailable."
+  (eglot-lsp-settings-tests--with-dir
+   (eglot-lsp-settings-tests--fake-server 'mason "pyright" "pyright-langserver"
+                                         '(:lspconfig "pyright"))
+   (delete-file (eglot-lsp-settings--mason-file))
+   (let ((row (cadr (assoc '(mason . "pyright") (eglot-lsp-settings--list-entries)))))
+     (eglot-lsp-settings-update-all-servers)
+     (eglot-lsp-settings-uninstall-server "pyright")
+     (list (and row (aref row 1)) (eglot-lsp-settings--installed-servers)))))
+
+(defun eglot-lsp-settings-tests--partial-registry ()
+  "Return whether the list opens when one registry cannot be downloaded."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((eglot-lsp-settings--list-buffer-name " *test server list*"))
+     (delete-file (eglot-lsp-settings--mason-file))
+     (save-window-excursion
+       (unwind-protect
+           (cl-letf (((symbol-function 'eglot-lsp-settings--ensure-mason-registry)
+                      (lambda (&optional _) (vow-rejected '(file-error "Download failed")))))
+             (eglot-lsp-settings-list-servers)
+             (equal (eglot-lsp-settings-tests--list-status "gopls") "no installer"))
+         (when-let* ((buffer (get-buffer eglot-lsp-settings--list-buffer-name)))
+           (kill-buffer buffer)))))))
+
+(defun eglot-lsp-settings-tests--read-only-install ()
+  "Return whether a failed install removes a read-only module directory."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((dir (eglot-lsp-settings--server-dir 'vim-lsp-settings "gopls")))
+     (unwind-protect
+         (list (eglot-lsp-settings-tests--install
+                "gopls" "mkdir -p pkg/mod\ntouch pkg/mod/file\nchmod 500 pkg/mod\nexit 1\n")
+               (file-exists-p dir)
+               (with-current-buffer (eglot-lsp-settings--log-buffer)
+                 (save-excursion
+                   (goto-char (point-max))
+                   (and (search-backward "Failed to install gopls (sh exited with 1)." nil t) t))))
+       (when (file-exists-p (expand-file-name "pkg/mod" dir))
+         (set-file-modes (expand-file-name "pkg/mod" dir) #o700))))))
+
+(defun eglot-lsp-settings-tests--invalid-specs ()
+  "Return the malformed server specs rejected by the uninstall command."
+  (eglot-lsp-settings-tests--with-dir
+   (cl-loop for spec in '("mason:.." "mason:name/subdir" "mason:" "missing:server")
+            when (condition-case err
+                     (progn (eglot-lsp-settings-uninstall-server spec) nil)
+                   (user-error (string-prefix-p "Invalid server name:" (cadr err))))
+            collect spec)))
+
+(cort-deftest eglot-lsp-settings/install-state
+  '((:equal (eglot-lsp-settings-tests--queue-callbacks) '((first t) (second t)))
+    (:equal (eglot-lsp-settings-tests--live-list) '("no installer" "installed" ""))
+    (:equal (eglot-lsp-settings-tests--offline-mason) '("installed" nil))
+    (:eq (eglot-lsp-settings-tests--partial-registry) t)
+    (:equal (eglot-lsp-settings-tests--read-only-install) '(nil nil t))
+    (:equal (eglot-lsp-settings-tests--invalid-specs)
+            '("mason:.." "mason:name/subdir" "mason:" "missing:server"))))
+
 
 ;;; Patching executables for NixOS
 
