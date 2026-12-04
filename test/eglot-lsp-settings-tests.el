@@ -538,14 +538,21 @@ recorded instead of run."
   "Reinstall gopls with a failing installer and return what is left."
   (eglot-lsp-settings-tests--with-dir
    (eglot-lsp-settings-tests--install "gopls" "printf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n")
-   (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "exit 1\n"))
+   (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "sleep 1\nexit 1\n"))
    (let ((ok (eglot-lsp-settings-tests--wait
-              (lambda (cb) (eglot-lsp-settings--enqueue 'vim-lsp-settings "gopls" cb)))))
+              (lambda (cb)
+                (eglot-lsp-settings--enqueue 'vim-lsp-settings "gopls" cb)
+                (with-timeout (5 (error "Reinstall did not start"))
+                  (while (not eglot-lsp-settings--current)
+                    (accept-process-output nil 0.01)))
+                (eglot-lsp-settings-setup)))))
      (list ok
            (eglot-lsp-settings--installed-p 'vim-lsp-settings "gopls")
            (and (eglot-lsp-settings--executable 'vim-lsp-settings "gopls") t)
            (directory-files (expand-file-name "vim-lsp-settings" (eglot-lsp-settings--servers-dir))
-                            nil "\\`[^.]")))))
+                            nil "\\`[^.]")
+           (and (eglot-lsp-settings-tests--entry 'go-mode)
+                (functionp (cdr (eglot-lsp-settings-tests--entry 'go-mode))))))))
 
 (cort-deftest eglot-lsp-settings/installer-command
               '((:equal (eglot-lsp-settings-tests--installer-command "#!/bin/sh\nset -e\n") '("sh" script))
@@ -564,7 +571,7 @@ recorded instead of run."
                             t nil))
                 (:equal (eglot-lsp-settings-tests--ensure-fresh)
                         '((mason . "pyright") (vim-lsp-settings . "gopls")))
-                (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls")))))
+                (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls") t))))
 
 
 (defun eglot-lsp-settings-tests--queue-callbacks ()

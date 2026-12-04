@@ -971,7 +971,8 @@ Return a vow for non-nil on success and nil on failure."
        (when (and replacing (file-exists-p dir))
          (eglot-lsp-settings--delete-install-directory dir))
        (when backup
-         (rename-file backup dir))
+         (rename-file backup dir)
+         (eglot-lsp-settings--register))
        (eglot-lsp-settings--log-insert
         (format "\nFailed to install %s (%s).%s\n" spec
                 (if (eq (car err) 'eglot-lsp-settings-step-failed) (cadr err) (error-message-string err))
