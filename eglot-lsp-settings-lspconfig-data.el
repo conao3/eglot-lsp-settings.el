@@ -4,7 +4,7 @@
 
 ;; The data below is derived from nvim-lspconfig
 ;; (https://github.com/neovim/nvim-lspconfig) at commit
-;; 76f4cafc49677a34dc8ad8142b773d78ab4a041e.
+;; 06aa01dd2fbc5ae0b0da17789c04d1a2c793e731.
 ;; nvim-lspconfig is licensed under the Apache License 2.0;
 ;; see LICENSE.nvim-lspconfig.
 
@@ -29,7 +29,7 @@
 
 ;;; Code:
 
-(defconst eglot-lsp-settings-lspconfig-data-source-commit "76f4cafc49677a34dc8ad8142b773d78ab4a041e"
+(defconst eglot-lsp-settings-lspconfig-data-source-commit "06aa01dd2fbc5ae0b0da17789c04d1a2c793e731"
   "Commit of nvim-lspconfig this data is generated from.")
 
 (defconst eglot-lsp-settings-lspconfig-data
@@ -88,7 +88,7 @@
     ("clojure_lsp" :cmd ("clojure-lsp") :filetypes ("clojure" "edn"))
     ("cmake" :cmd ("cmake-language-server") :filetypes ("cmake") :initialization-options (:buildDirectory "build"))
     ("cobol_ls" :cmd ("cobol-language-support") :filetypes ("cobol"))
-    ("codebook" :cmd ("codebook-lsp" "serve") :filetypes ("c" "css" "gitcommit" "go" "haskell" "html" "java" "javascript" "javascriptreact" "lua" "markdown" "php" "python" "ruby" "rust" "swift" "toml" "text" "typescript" "typescriptreact" "zig"))
+    ("codebook" :cmd ("codebook-lsp" "serve") :filetypes ("astro" "bash" "c" "cs" "cpp" "css" "dart" "elixir" "erlang" "gitcommit" "go" "haskell" "hcl" "html" "java" "javascript" "javascriptreact" "just" "tex" "lua" "markdown" "nix" "ocaml" "odin" "php" "text" "python" "r" "ruby" "rust" "svelte" "swift" "text" "toml" "typescript" "typescriptreact" "typst" "vhdl" "vue" "yaml" "zig"))
     ("coffeesense" :cmd ("coffeesense-language-server" "--stdio") :filetypes ("coffee"))
     ("contextive" :cmd ("Contextive.LanguageServer"))
     ("copilot" :cmd ("copilot-language-server" "--stdio") :workspace-configuration (:telemetry (:telemetryLevel "off")))
@@ -327,7 +327,7 @@
     ("rnix" :cmd ("rnix-lsp") :filetypes ("nix"))
     ("robotcode" :cmd ("robotcode" "language-server") :filetypes ("robot"))
     ("robotframework_ls" :cmd ("robotframework_ls") :filetypes ("robot"))
-    ("roc_ls" :cmd ("roc_language_server") :filetypes ("roc"))
+    ("roc_ls" :cmd ("roc" "experimental-lsp") :filetypes ("roc"))
     ("rome" :filetypes ("javascript" "javascriptreact" "json" "typescript" "typescriptreact"))
     ("roslyn_ls" :filetypes ("cs") :workspace-configuration (:csharp|background_analysis (:dotnet_analyzer_diagnostics_scope "fullSolution" :dotnet_compiler_diagnostics_scope "fullSolution") :csharp|inlay_hints (:csharp_enable_inlay_hints_for_implicit_object_creation t :csharp_enable_inlay_hints_for_implicit_variable_types t :csharp_enable_inlay_hints_for_lambda_parameter_types t :csharp_enable_inlay_hints_for_types t :dotnet_enable_inlay_hints_for_indexer_parameters t :dotnet_enable_inlay_hints_for_literal_parameters t :dotnet_enable_inlay_hints_for_object_creation_parameters t :dotnet_enable_inlay_hints_for_other_parameters t :dotnet_enable_inlay_hints_for_parameters t :dotnet_suppress_inlay_hints_for_parameters_that_differ_only_by_suffix t :dotnet_suppress_inlay_hints_for_parameters_that_match_argument_name t :dotnet_suppress_inlay_hints_for_parameters_that_match_method_intent t) :csharp|symbol_search (:dotnet_search_reference_assemblies t) :csharp|completion (:dotnet_show_name_completion_suggestions t :dotnet_show_completion_items_from_unimported_namespaces t :dotnet_provide_regex_completions t) :csharp|code_lens (:dotnet_enable_references_code_lens t)))
     ("rpmspec" :cmd ("rpm_lsp_server" "--stdio") :filetypes ("spec"))
