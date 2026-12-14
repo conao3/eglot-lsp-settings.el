@@ -4,7 +4,7 @@
 
 ;; The data below is derived from nvim-lspconfig
 ;; (https://github.com/neovim/nvim-lspconfig) at commit
-;; 06aa01dd2fbc5ae0b0da17789c04d1a2c793e731.
+;; 6e6b6d1c762fb8c1ea0af1029c87103e65141922.
 ;; nvim-lspconfig is licensed under the Apache License 2.0;
 ;; see LICENSE.nvim-lspconfig.
 
@@ -29,7 +29,7 @@
 
 ;;; Code:
 
-(defconst eglot-lsp-settings-lspconfig-data-source-commit "06aa01dd2fbc5ae0b0da17789c04d1a2c793e731"
+(defconst eglot-lsp-settings-lspconfig-data-source-commit "6e6b6d1c762fb8c1ea0af1029c87103e65141922"
   "Commit of nvim-lspconfig this data is generated from.")
 
 (defconst eglot-lsp-settings-lspconfig-data
@@ -88,7 +88,7 @@
     ("clojure_lsp" :cmd ("clojure-lsp") :filetypes ("clojure" "edn"))
     ("cmake" :cmd ("cmake-language-server") :filetypes ("cmake") :initialization-options (:buildDirectory "build"))
     ("cobol_ls" :cmd ("cobol-language-support") :filetypes ("cobol"))
-    ("codebook" :cmd ("codebook-lsp" "serve") :filetypes ("astro" "bash" "c" "cs" "cpp" "css" "dart" "elixir" "erlang" "gitcommit" "go" "haskell" "hcl" "html" "java" "javascript" "javascriptreact" "just" "tex" "lua" "markdown" "nix" "ocaml" "odin" "php" "text" "python" "r" "ruby" "rust" "svelte" "swift" "text" "toml" "typescript" "typescriptreact" "typst" "vhdl" "vue" "yaml" "zig"))
+    ("codebook" :cmd ("codebook-lsp" "serve") :filetypes ("astro" "bash" "c" "cs" "cpp" "css" "dart" "elixir" "erlang" "gitcommit" "go" "haskell" "hcl" "html" "java" "javascript" "javascriptreact" "just" "tex" "lua" "markdown" "nix" "ocaml" "odin" "php" "python" "r" "ruby" "rust" "svelte" "swift" "text" "toml" "typescript" "typescriptreact" "typst" "vhdl" "vue" "yaml" "zig"))
     ("coffeesense" :cmd ("coffeesense-language-server" "--stdio") :filetypes ("coffee"))
     ("contextive" :cmd ("Contextive.LanguageServer"))
     ("copilot" :cmd ("copilot-language-server" "--stdio") :workspace-configuration (:telemetry (:telemetryLevel "off")))
@@ -164,7 +164,7 @@
     ("ghdl_ls" :cmd ("ghdl-ls") :filetypes ("vhdl"))
     ("ginko_ls" :cmd ("ginko_ls") :filetypes ("dts"))
     ("gitlab_ci_ls" :cmd ("gitlab-ci-ls") :filetypes ("yaml.gitlab"))
-    ("gitlab_duo" :cmd ("npx" "--@gitlab-org:registry=https://gitlab.com/api/v4/packages/npm/" "@gitlab-org/gitlab-lsp" "--stdio") :filetypes ("ruby" "go" "javascript" "typescript" "typescriptreact" "javascriptreact" "rust" "lua" "python" "java" "cpp" "c" "php" "cs" "kotlin" "swift" "scala" "vue" "svelte" "html" "css" "scss" "json" "yaml"))
+    ("gitlab_duo" :cmd ("gitlab-lsp" "--stdio") :filetypes ("ruby" "go" "javascript" "typescript" "typescriptreact" "javascriptreact" "rust" "lua" "python" "java" "cpp" "c" "php" "cs" "kotlin" "swift" "scala" "vue" "svelte" "html" "css" "scss" "json" "yaml"))
     ("glasgow" :cmd ("glasgow") :filetypes ("wgsl"))
     ("gleam" :cmd ("gleam" "lsp") :filetypes ("gleam"))
     ("glint" :filetypes ("html.handlebars" "handlebars" "typescript" "typescript.glimmer" "javascript" "javascript.glimmer") :initialization-options (:glint (:useGlobal :json-false)))
@@ -188,7 +188,7 @@
     ("hhvm" :filetypes ("php" "hack"))
     ("hie" :cmd ("hie-wrapper" "--lsp") :filetypes ("haskell"))
     ("hlasm" :cmd ("hlasm_language_server") :filetypes ("hlasm"))
-    ("hls" :cmd ("haskell-language-server-wrapper" "--lsp") :filetypes ("haskell" "lhaskell") :workspace-configuration (:haskell (:formattingProvider "ormolu" :cabalFormattingProvider "cabal-fmt")))
+    ("hls" :cmd ("haskell-language-server-wrapper" "--lsp") :filetypes ("haskell" "lhaskell"))
     ("home_assistant" :cmd ("vscode-home-assistant" "--stdio") :filetypes ("yaml"))
     ("hoon_ls" :cmd ("hoon-language-server") :filetypes ("hoon"))
     ("html" :filetypes ("html") :initialization-options (:provideFormatter t :embeddedLanguages (:css t :javascript t) :configurationSection ["html" "css" "javascript"]))
@@ -412,6 +412,7 @@
     ("ts_query_ls" :cmd ("ts_query_ls") :filetypes ("query"))
     ("tsc" :filetypes ("javascript" "javascriptreact" "typescript" "typescriptreact") :workspace-configuration (:js/ts (:inlayHints (:parameterNames (:enabled "literals" :suppressWhenArgumentMatchesName t) :parameterTypes (:enabled t) :variableTypes (:enabled t) :propertyDeclarationTypes (:enabled t) :functionLikeReturnTypes (:enabled t) :enumMemberValues (:enabled t)) :referencesCodeLens (:enabled t :showOnAllFunctions t) :implementationsCodeLens (:enabled t :showOnInterfaceMethods t :showOnAllClassMethods t))))
     ("tsp_server" :cmd ("tsp-server" "--stdio") :filetypes ("typespec"))
+    ("tsrs" :filetypes ("javascript" "javascriptreact" "typescript" "typescriptreact") :workspace-configuration (:typescript (:inlayHints (:parameterNames (:enabled "literals" :suppressWhenArgumentMatchesName t) :parameterTypes (:enabled t) :variableTypes (:enabled t) :propertyDeclarationTypes (:enabled t) :functionLikeReturnTypes (:enabled t) :enumMemberValues (:enabled t)))))
     ("ttags" :cmd ("ttags" "lsp") :filetypes ("ruby" "rust" "javascript" "haskell"))
     ("turbo_ls" :cmd ("turbo-language-server" "--stdio") :filetypes ("html" "ruby" "eruby" "blade" "php"))
     ("turtle_ls" :filetypes ("turtle" "ttl"))
