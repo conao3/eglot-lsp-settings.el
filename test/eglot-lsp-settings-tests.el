@@ -58,6 +58,7 @@ mason-registry/registry.json from the fixtures."
           (eglot-lsp-settings--worker nil)
           (eglot-lsp-settings-default-source 'vim-lsp-settings)
           (eglot-lsp-settings-ensure-servers nil)
+          (eglot-lsp-settings-patch-elf nil)
           (eglot-server-programs eglot-server-programs)
           (eglot-workspace-configuration nil)
           (exec-path exec-path)
@@ -720,6 +721,128 @@ recorded instead of run."
             '("mason:.." "mason:name/subdir" "mason:" "missing:server"))))
 
 
+;;; Offline inspection and registry recovery
+
+(defun eglot-lsp-settings-tests--registry-shapes ()
+  "Return the well-formed entries among malformed and duplicate records."
+  (eglot-lsp-settings-tests--with-dir
+   (with-temp-file (eglot-lsp-settings--registry-file 'vim-lsp-settings)
+     (insert "{\"go\":[null,42,{\"command\":\"invalid name\"},"
+             "{\"command\":\"demo\",\"requires\":[\"go\",false]}],"
+             "\"gomod\":[{\"command\":\"demo\",\"requires\":[\"go\",\"git\"],"
+             "\"description\":\"A server\"}],\"ignored\":true}"))
+   (with-temp-file (eglot-lsp-settings--mason-file)
+     (insert "[null,\"ignored\",{\"name\":\"other\",\"categories\":[\"LSP\"]},"
+             "{\"name\":\"demo\",\"categories\":[\"LSP\"],\"source\":{\"id\":\"pkg:npm/demo@1\"}},"
+             "{\"name\":\"demo\",\"categories\":[\"LSP\"],\"source\":{\"id\":\"pkg:npm/demo@2\"}}]"))
+   (list (eglot-lsp-settings--registry)
+         (mapcar (lambda (entry) (list (car entry) (plist-get (plist-get (cdr entry) :source) :id)))
+                 (eglot-lsp-settings--mason-registry)))))
+
+(defun eglot-lsp-settings-tests--registry-recovery ()
+  "Return results of replacing a populated registry with broken and valid data."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((file (eglot-lsp-settings--mason-file))
+         (before (assoc "pyright" (eglot-lsp-settings--mason-registry)))
+         (eglot-lsp-settings--list-buffer-name " *test damaged registry*"))
+     (with-temp-file file (insert "["))
+     (let ((bad (condition-case nil
+                    (progn (eglot-lsp-settings--mason-registry) nil)
+                  (user-error t)))
+           (status
+            (save-window-excursion
+              (unwind-protect
+                  (progn (eglot-lsp-settings-list-servers)
+                         (eglot-lsp-settings-tests--list-status "gopls"))
+                (when-let* ((buffer (get-buffer eglot-lsp-settings--list-buffer-name)))
+                  (kill-buffer buffer))))))
+       (with-temp-file file (insert "[{\"name\":\"example\",\"categories\":[\"LSP\"],"
+                                    "\"source\":{\"id\":\"pkg:npm/example@1\"}}]"))
+       (list (and before t) bad status (mapcar #'car (eglot-lsp-settings--mason-registry)))))))
+
+(defun eglot-lsp-settings-tests--registry-root-errors ()
+  "Return whether invalid registry roots or extra content are rejected."
+  (eglot-lsp-settings-tests--with-dir
+   (cl-loop for text in '("{}" "[] false" "null")
+            collect (progn
+                      (with-temp-file (eglot-lsp-settings--mason-file) (insert text))
+                      (condition-case nil
+                          (progn (eglot-lsp-settings--mason-registry) nil)
+                        (user-error t))))))
+
+(defun eglot-lsp-settings-tests--ensure-with-other-source ()
+  "Return preparation and queue calls for a partially satisfied ensure list."
+  (eglot-lsp-settings-tests--with-dir
+   (eglot-lsp-settings-tests--fake-server 'mason "gopls")
+   (let ((eglot-lsp-settings-ensure-servers '("gopls" "mason:pyright" "bad name"))
+         preparations queued)
+     (cl-letf (((symbol-function 'eglot-lsp-settings--prepare)
+                (lambda (source &optional _)
+                  (push source preparations)
+                  (vow-resolved t)))
+               ((symbol-function 'eglot-lsp-settings--enqueue)
+                (lambda (source name _) (push (cons source name) queued))))
+       (vow-wait (eglot-lsp-settings-ensure) 5))
+     (list preparations queued))))
+
+(defun eglot-lsp-settings-tests--installed-list ()
+  "Open the offline inventory and return its row before and after uninstalling."
+  (eglot-lsp-settings-tests--with-dir
+   (let* ((eglot-lsp-settings--installed-list-buffer-name " *test local inventory*")
+          (key '(mason . "pyright"))
+          (dir (eglot-lsp-settings-tests--fake-server 'mason "pyright" "pyright-server"
+                                                     '(:version "1.2" :lspconfig "pyright"
+                                                       :bins ("pyright-server")))))
+     (cl-letf (((symbol-function 'eglot-lsp-settings--registry)
+                (lambda () (error "Unexpected vim-lsp-settings registry read")))
+               ((symbol-function 'eglot-lsp-settings--mason-registry)
+                (lambda () (error "Unexpected Mason registry read")))
+               ((symbol-function 'eglot-lsp-settings--prepare-all)
+                (lambda () (error "Unexpected registry preparation"))))
+       (save-window-excursion
+         (unwind-protect
+             (progn
+               (call-interactively #'eglot-lsp-settings-list-installed-servers)
+               (with-current-buffer eglot-lsp-settings--installed-list-buffer-name
+                 (goto-char (point-min))
+                 (search-forward "mason:pyright")
+                 (let ((row (tabulated-list-get-entry)))
+                   (eglot-lsp-settings-uninstall-server "mason:pyright")
+                   (list (equal row (vector "mason:pyright" "1.2"
+                                            (expand-file-name "bin/pyright-server" dir)))
+                         (not (assoc key (eglot-lsp-settings--installed-list-entries)))
+                         (string-empty-p (buffer-string))))))
+           (when-let* ((buffer (get-buffer eglot-lsp-settings--installed-list-buffer-name)))
+             (kill-buffer buffer))))))))
+
+(defun eglot-lsp-settings-tests--linked-install ()
+  "Return whether discovery and uninstall ignore a linked server directory."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((dir (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls"))
+         (moved (expand-file-name "moved-server" eglot-lsp-settings-dir)))
+     (rename-file dir moved)
+     (make-symbolic-link moved dir)
+     (list (eglot-lsp-settings-setup)
+           (condition-case nil
+               (progn (eglot-lsp-settings-uninstall-server "gopls") nil)
+             (user-error t))
+           (file-regular-p (expand-file-name eglot-lsp-settings--installed-marker moved))))))
+
+(cort-deftest eglot-lsp-settings/offline-inspection
+  '((:equal (eglot-lsp-settings-tests--registry-shapes)
+            '((("demo" :filetypes ("go" "gomod") :requires ("go" "git")
+                       :description "A server"))
+              (("demo" "pkg:npm/demo@1"))))
+    (:equal (eglot-lsp-settings-tests--registry-recovery) '(t t "no installer" ("example")))
+    (:equal (eglot-lsp-settings-tests--registry-root-errors) '(t t t))
+    (:equal (eglot-lsp-settings-tests--ensure-with-other-source) '((mason) ((mason . "pyright"))))
+    (:equal (eglot-lsp-settings-tests--installed-list) '(t t t))
+    (:equal (eglot-lsp-settings-tests--linked-install) '(nil t t))
+    (:equal (eglot-lsp-settings--purl-qualifier
+             (eglot-lsp-settings--purl "pkg:npm/demo@1?extra=a=b") "extra")
+            "a=b")))
+
+
 ;;; Patching executables for NixOS
 
 (defun eglot-lsp-settings-tests--patch-elf ()
@@ -791,10 +914,11 @@ Return the patchelf calls that change files and the files the log names."
             (insert-file-contents file)
             (list (and (string-search "vow-defun" (buffer-string)) t)
                   (and (string-search "(autoload 'eglot-lsp-settings-ensure " (buffer-string)) t)
-                  (and (string-search "(autoload 'eglot-lsp-settings-setup " (buffer-string)) t))))
+                  (and (string-search "(autoload 'eglot-lsp-settings-setup " (buffer-string)) t)
+                  (and (string-search "(autoload 'eglot-lsp-settings-list-installed-servers " (buffer-string)) t))))
       (delete-directory dir t))))
 
 (cort-deftest eglot-lsp-settings/autoloads
-  '((:equal (eglot-lsp-settings-tests--autoloads) '(nil t t))))
+  '((:equal (eglot-lsp-settings-tests--autoloads) '(nil t t t))))
 
 ;;; eglot-lsp-settings-tests.el ends here

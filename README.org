@@ -82,8 +82,11 @@ A name without a prefix that only the other source has is installed from that so
 | =eglot-lsp-settings-update-all-servers=  | Reinstall every server that has a newer version or installer                            |
 | =eglot-lsp-settings-update-registry=     | =git pull= vim-lsp-settings and download mason-registry again                           |
 | =eglot-lsp-settings-list-servers=        | Show the servers of both sources, whether each is installed, and whether it has settings |
+| =eglot-lsp-settings-list-installed-servers= | Show installed servers, recorded versions and executable paths without reading or fetching registries |
 
-The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default); a source you decline is left out.  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.  The fetches and installs of =ensure= run in the background, so they do not delay startup; when every listed server is installed, =ensure= fetches nothing.
+The first =install-server= or =list-servers= asks whether to clone vim-lsp-settings and to download mason-registry into =eglot-lsp-settings-dir= (=~/.emacs.d/eglot-lsp-settings/= by default); a source you decline is left out.  =ensure= fetches them without asking, since listing servers in =eglot-lsp-settings-ensure-servers= already asks for them.  The fetches and installs of =ensure= run in the background, so they do not delay startup; when every listed server is installed, =ensure= fetches nothing.  A bare name counts as installed from either source; use a source prefix to require that specific source.
+
+Use =M-x eglot-lsp-settings-list-installed-servers= to inspect local installs offline, even when the registry caches are missing or unreadable.  The Version column shows the recorded Mason package version when available; vim-lsp-settings records an installer hash instead.  A blank Executable means no local executable was found.  Both lists refresh after an install or uninstall.
 
 Installs run in the background one at a time and write their output to the =*eglot-lsp-settings*= buffer.  An install that fails leaves nothing behind, so you can run it again; when a reinstall by =update-server= fails, the previous install is kept.  A server you uninstall is installed again at the next startup while it is in =eglot-lsp-settings-ensure-servers=.
 
@@ -169,10 +172,10 @@ export PATH="$HOME/.keg/bin:$PATH"
 | =make deps=  | Install vow from GitHub into =.keg=                                               |
 | =make data=  | Regenerate =eglot-lsp-settings-data.el= and =eglot-lsp-settings-lspconfig-data.el= |
 
-Without keg, run the unit tests with [[https://github.com/conao3/cort.el][cort]] and [[https://github.com/rejeep/ansi.el][ansi]] on the load path:
+Without keg, run the unit tests offline with local copies of [[https://github.com/conao3/vow.el][vow]], [[https://github.com/conao3/cort.el][cort]] and [[https://github.com/rejeep/ansi.el][ansi]] on the load path.  The unit tests use fixtures and mock installers; =make e2e= fetches real registries and servers.
 
 #+begin_src shell
-emacs -Q --batch -L . -L path/to/cort.el -L path/to/ansi.el \
+emacs -Q --batch -L . -L path/to/vow.el -L path/to/cort.el -L path/to/ansi.el \
   -l test/eglot-lsp-settings-tests.el -f cort-test-run
 #+end_src
 
