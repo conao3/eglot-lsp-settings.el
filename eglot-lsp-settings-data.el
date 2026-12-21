@@ -4,7 +4,7 @@
 
 ;; The data below is derived from vim-lsp-settings
 ;; (https://github.com/mattn/vim-lsp-settings) at commit
-;; ed332e0fcf5ccd4bc19cae133bc268cbe4125b73.
+;; 84209397f6d47b2939ec1192202591e779b0165a.
 ;; vim-lsp-settings is Copyright (c) 2019 Yasuhiro Matsumoto and is
 ;; released under the MIT License; see LICENSE.vim-lsp-settings.
 
@@ -28,7 +28,7 @@
 
 ;;; Code:
 
-(defconst eglot-lsp-settings-data-source-commit "ed332e0fcf5ccd4bc19cae133bc268cbe4125b73"
+(defconst eglot-lsp-settings-data-source-commit "84209397f6d47b2939ec1192202591e779b0165a"
   "Commit of vim-lsp-settings this data is generated from.")
 
 (defconst eglot-lsp-settings-data

@@ -4,7 +4,7 @@
 
 ;; The data below is derived from nvim-lspconfig
 ;; (https://github.com/neovim/nvim-lspconfig) at commit
-;; 6e6b6d1c762fb8c1ea0af1029c87103e65141922.
+;; 69e09c3172550c5c345ebdde6e57e9967733c0d9.
 ;; nvim-lspconfig is licensed under the Apache License 2.0;
 ;; see LICENSE.nvim-lspconfig.
 
@@ -29,7 +29,7 @@
 
 ;;; Code:
 
-(defconst eglot-lsp-settings-lspconfig-data-source-commit "6e6b6d1c762fb8c1ea0af1029c87103e65141922"
+(defconst eglot-lsp-settings-lspconfig-data-source-commit "69e09c3172550c5c345ebdde6e57e9967733c0d9"
   "Commit of nvim-lspconfig this data is generated from.")
 
 (defconst eglot-lsp-settings-lspconfig-data
@@ -91,6 +91,7 @@
     ("codebook" :cmd ("codebook-lsp" "serve") :filetypes ("astro" "bash" "c" "cs" "cpp" "css" "dart" "elixir" "erlang" "gitcommit" "go" "haskell" "hcl" "html" "java" "javascript" "javascriptreact" "just" "tex" "lua" "markdown" "nix" "ocaml" "odin" "php" "python" "r" "ruby" "rust" "svelte" "swift" "text" "toml" "typescript" "typescriptreact" "typst" "vhdl" "vue" "yaml" "zig"))
     ("coffeesense" :cmd ("coffeesense-language-server" "--stdio") :filetypes ("coffee"))
     ("contextive" :cmd ("Contextive.LanguageServer"))
+    ("cook" :cmd ("cook" "lsp") :filetypes ("cook"))
     ("copilot" :cmd ("copilot-language-server" "--stdio") :workspace-configuration (:telemetry (:telemetryLevel "off")))
     ("coq_lsp" :cmd ("coq-lsp") :filetypes ("coq"))
     ("cqlls" :cmd ("cqlls") :filetypes ("cql" "cqlang"))
@@ -341,6 +342,7 @@
     ("rust_glancer" :cmd ("rust-glancer" "lsp") :filetypes ("rust"))
     ("salt_ls" :cmd ("salt_lsp_server") :filetypes ("sls"))
     ("scheme_langserver" :cmd ("scheme-langserver" "~/.scheme-langserver.log" "enable" "disable") :filetypes ("scheme"))
+    ("scilab_ls" :filetypes ("scilab"))
     ("scry" :cmd ("scry") :filetypes ("crystal"))
     ("selene3p_ls" :cmd ("selene-3p-language-server") :filetypes ("lua"))
     ("serve_d" :cmd ("serve-d") :filetypes ("d"))
