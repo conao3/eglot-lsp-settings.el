@@ -94,7 +94,7 @@ Installs run in the background one at a time and write their output to the =*egl
 
 ** What mason-registry packages can be installed
 
-Packages of the category LSP whose source is =npm=, =pypi=, =cargo=, =golang=, =gem= or a GitHub release asset.  With the mason-registry of 2026-11-27, 283 of its 336 language servers have an install plan on Linux x86-64, and 235 of those have a known start command and languages, so they get an Eglot entry.  The others are built from source, have no release asset for the platform, or use another source (=generic=, =openvsx=, =nuget=, =luarocks=, =opam=, =composer=); installing them stops with a message.  Installs with npm, pypi, cargo, golang, gem and GitHub release assets (=.gz=, =.tar.gz= and =.zip=) have been run on Linux.
+Packages of the category LSP whose source is =npm=, =pypi=, =cargo=, =golang=, =gem= or a GitHub release asset.  With the mason-registry of 2026-12-25, 295 of its 336 language servers have an install plan on Linux x86-64, and 256 of those have a known start command and languages, so they get an Eglot entry.  The others are built from source, have no release asset for the platform, need =dotnet=, =php= or =ruby= to run their program, or use another source (=generic=, =openvsx=, =nuget=, =luarocks=, =opam=, =composer=); installing them stops with a message.  Installs with npm, pypi, cargo, golang, gem and GitHub release assets (=.gz=, =.tar.gz= and =.zip=) have been run on Linux.
 
 ** NixOS
 
@@ -118,14 +118,14 @@ Servers that run for any file (typos-lsp, efm-langserver, copilot-language-serve
 
 * Server settings
 
-The settings of a server are its start command and arguments, its filetypes, its initialization options and its workspace settings.  Each one is taken from vim-lsp-settings when vim-lsp-settings has it, and from nvim-lspconfig otherwise.  A server installed from mason-registry is matched to nvim-lspconfig by the =neovim.lspconfig= name of its package, and to vim-lsp-settings by the start command.  A server installed from vim-lsp-settings is matched to nvim-lspconfig by the start command.
+The settings of a server are its start command and arguments, its filetypes, its initialization options and its workspace settings.  Each one is taken from vim-lsp-settings when vim-lsp-settings has it, and from nvim-lspconfig otherwise.  A server installed from mason-registry is matched to nvim-lspconfig by the =neovim.lspconfig= name of its package, and to vim-lsp-settings by the start command, or by the names of its executables when nvim-lspconfig has no start command.  When the installed program is not the one the start command names, its arguments are used only if all of them are options such as =--stdio=.  A server installed from vim-lsp-settings is matched to nvim-lspconfig by the start command.
 
 The settings come from two generated files:
 
-- =eglot-lsp-settings-data.el=, which =tools/extract-settings.el= makes from the =settings/*.vim= files of vim-lsp-settings: initialization options for 36 servers, workspace settings for 11, start arguments for 145.
-- =eglot-lsp-settings-lspconfig-data.el=, which =tools/extract-lspconfig.el= makes from the =lsp/*.lua= files of nvim-lspconfig: start commands for 381 servers, filetypes for 407, initialization options for 35, workspace settings for 46.
+- =eglot-lsp-settings-data.el=, which =tools/extract-settings.el= makes from the =settings/*.vim= files of vim-lsp-settings: initialization options for 36 servers, workspace settings for 11, start arguments for 147.
+- =eglot-lsp-settings-lspconfig-data.el=, which =tools/extract-lspconfig.el= makes from the =lsp/*.lua= files of nvim-lspconfig: start commands for 400 servers, filetypes for 410, initialization options for 35, workspace settings for 46.
 
-Only values written as plain literals are taken.  Values that vim-lsp-settings or nvim-lspconfig compute when the server starts are not included, for example the JSON schema maps of yaml-language-server and vscode-json-language-server.
+Only values written as plain literals are taken, including the start command of a Lua function that passes a literal command to =vim.lsp.rpc.start=.  Values that vim-lsp-settings or nvim-lspconfig compute when the server starts are not included, for example the JSON schema maps of yaml-language-server and vscode-json-language-server.
 
 Tested end to end on Linux with Emacs 31.1 in CI: typos-lsp (install and start), gopls from vim-lsp-settings and pyright from mason-registry (install, start with Eglot, and receive the initialization options and workspace settings).
 

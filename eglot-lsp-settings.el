@@ -555,7 +555,16 @@ alist) and :subpath."
 
 (defun eglot-lsp-settings--template (string context)
   "Expand the {{ ... }} expressions of mason-registry in STRING with CONTEXT.
-CONTEXT is a plist with :version and :source."
+CONTEXT is a plist with :version and :source.  An expression whose last
+key is missing expands to the empty string, as in mason.nvim."
+  (let ((expanded (eglot-lsp-settings--expand-expressions string context)))
+    (when (string-search "{{" expanded)
+      (error "Unsupported expression in %s" string))
+    expanded))
+
+(defun eglot-lsp-settings--expand-expressions (string context)
+  "Replace the supported expressions in STRING with values from CONTEXT.
+See `eglot-lsp-settings--template'."
   (replace-regexp-in-string
    "{{{?[ \t]*\\([^}|]+?\\)[ \t]*\\(?:|[ \t]*strip_prefix[ \t]+\"\\([^\"]*\\)\"[ \t]*\\)?}}}?"
    (lambda (m)
@@ -563,8 +572,10 @@ CONTEXT is a plist with :version and :source."
        (let* ((expr (match-string 1 m))
               (prefix (match-string 2 m))
               (value (let ((v context))
-                       (dolist (key (split-string expr "\\." t) v)
-                         (setq v (and (listp v) (plist-get v (intern (concat ":" key)))))))))
+                       (dolist (key (split-string expr "\\." t) (or v ""))
+                         (unless (eglot-lsp-settings--plist-p v)
+                           (error "Cannot expand {{%s}}" expr))
+                         (setq v (plist-get v (intern (concat ":" key))))))))
          (unless (stringp value)
            (error "Cannot expand {{%s}}" expr))
          (when (string-search "{{" value)
@@ -651,10 +662,12 @@ See `eglot-lsp-settings--vim-plan' for the format."
                   (user-error "Unknown mason-registry package: %s" name)))
          (source (plist-get pkg :source))
          (purl (eglot-lsp-settings--purl (plist-get source :id)))
-         (version (plist-get purl :version))
-         (asset (let ((a (plist-get source :asset)))
-                  (if (and a (plist-get a :target)) (list a) a)))
-         (asset (and asset (or (eglot-lsp-settings--select-target asset)
+         (version (or (plist-get purl :version)
+                      (user-error "%s has no version in %s" name (plist-get source :id))))
+         (asset (plist-get source :asset))
+         (asset (and asset (or (if (eglot-lsp-settings--plist-p asset)
+                                   asset
+                                 (eglot-lsp-settings--select-target asset))
                                (user-error "%s has no release asset for %s" name
                                            (car (eglot-lsp-settings--mason-targets))))))
          (context (list :version version :source (list :asset asset)))
@@ -664,6 +677,10 @@ See `eglot-lsp-settings--vim-plan' for the format."
                         collect (cons (substring (symbol-name key) 1)
                                       (eglot-lsp-settings--template value context)))))
     (pcase-dolist (`(,bin . ,spec) bins)
+      (unless (and (eglot-lsp-settings--valid-name-p bin)
+                   (eglot-lsp-settings--inside-p
+                    (replace-regexp-in-string "\\`[a-z-]+:" "" spec)))
+        (user-error "%s has an invalid binary: %s (%s)" name bin spec))
       (when (and (string-match "\\`\\([a-z-]+\\):" spec)
                  (not (member (match-string 1 spec) eglot-lsp-settings--bin-kinds)))
         (user-error "%s needs `%s' binaries, which are not supported (%s)"
@@ -673,6 +690,12 @@ See `eglot-lsp-settings--vim-plan' for the format."
           :marker (list :version version
                         :lspconfig (plist-get (plist-get pkg :neovim) :lspconfig)
                         :bins (mapcar #'car bins)))))
+
+(defun eglot-lsp-settings--inside-p (path)
+  "Return non-nil if PATH is relative and stays inside its base directory."
+  (not (or (string-empty-p path)
+           (file-name-absolute-p path)
+           (member ".." (split-string path "[/\\]")))))
 
 (defun eglot-lsp-settings--purl-qualifier (purl key)
   "Return the qualifier KEY of the parsed PURL."
@@ -735,10 +758,16 @@ CONTEXT the template context and EXTRA the extra packages."
                   append (let* ((expanded (eglot-lsp-settings--template file context))
                                 (parts (split-string expanded ":"))
                                 (remote (car parts))
-                                (dest (or (cadr parts) ""))
+                                (out (or (cadr parts) remote))
+                                (out (if (directory-name-p out)
+                                         (concat out (file-name-nondirectory remote))
+                                       out))
                                 (url (format "https://github.com/%s/releases/download/%s/%s"
                                              full version remote))
-                                (local (file-name-nondirectory remote)))
+                                (local (file-name-nondirectory out))
+                                (dest (or (and (cdr parts) (file-name-directory out)) "")))
+                           (unless (eglot-lsp-settings--inside-p out)
+                             (user-error "%s has an invalid release asset: %s" name expanded))
                            (cons (list "curl" "-fL" "-o" local url)
                                  (eglot-lsp-settings--extract-steps local dest))))))
       (_ (user-error "%s uses `pkg:%s', which is not supported" name type)))))
@@ -754,7 +783,9 @@ CONTEXT the template context and EXTRA the extra packages."
       ((string-match-p "\\.\\(?:zip\\|vsix\\)\\'" file)
        (list (list "unzip" "-o" "-q" file "-d" into) (list "rm" "-f" file)))
       ((string-match-p "\\.gz\\'" file)
-       (list (list "gzip" "-d" "-f" file)))
+       (cons (list "gzip" "-d" "-f" file)
+             (unless (string-empty-p dest)
+               (list (list "mv" (file-name-sans-extension file) into)))))
       ((not (string-empty-p dest))
        (list (list "mv" file into)))))))
 
@@ -1343,7 +1374,9 @@ value is a vow that is fulfilled when the installs are queued."
       (let* ((neovim (plist-get pkg :neovim))
              (settings (eglot-lsp-settings--settings
                         'mason name (and (eglot-lsp-settings--plist-p neovim)
-                                         (plist-get neovim :lspconfig))))
+                                         (plist-get neovim :lspconfig))
+                        (cl-loop for (key) on (plist-get pkg :bin) by #'cddr
+                                 collect (substring (symbol-name key) 1))))
              (description (plist-get pkg :description)))
         (push (list (cons 'mason name)
                     (vector (eglot-lsp-settings--format-spec 'mason name)
@@ -1432,10 +1465,12 @@ This command does not read, download or update any registry."
   (cl-find-if (lambda (e) (equal (car (plist-get (cdr e) :cmd)) executable))
               eglot-lsp-settings-lspconfig-data))
 
-(defun eglot-lsp-settings--settings (source name lspconfig)
+(defun eglot-lsp-settings--settings (source name lspconfig &optional bins)
   "Return the settings of server NAME from SOURCE.
-LSPCONFIG is the nvim-lspconfig name of a mason-registry package.  The
-value is a plist with :executable, :args, :filetypes,
+LSPCONFIG is the nvim-lspconfig name of a mason-registry package and
+BINS the names of its executables, which select the vim-lsp-settings
+entry when nvim-lspconfig has no start command.  The value is a plist
+with :executable, :args, :filetypes,
 :initialization-options and :workspace-configuration.  Each value comes
 from vim-lsp-settings when it has one and from nvim-lspconfig otherwise."
   (let* ((lsp (if lspconfig
@@ -1445,13 +1480,17 @@ from vim-lsp-settings when it has one and from nvim-lspconfig otherwise."
          (lsp-exe (car (plist-get lsp :cmd)))
          (vim (if (eq source 'vim-lsp-settings)
                   (cdr (assoc name eglot-lsp-settings-data))
-                (and lsp-exe
-                     (cdr (cl-find-if (lambda (e) (equal (or (plist-get (cdr e) :executable) (car e))
-                                                         lsp-exe))
-                                      eglot-lsp-settings-data))))))
+                (if lsp-exe
+                    (cdr (cl-find-if (lambda (e) (equal (or (plist-get (cdr e) :executable) (car e))
+                                                        lsp-exe))
+                                     eglot-lsp-settings-data))
+                  (cdr (cl-find-if (lambda (e) (member (plist-get (cdr e) :executable) bins))
+                                   eglot-lsp-settings-data))))))
     (list :executable (or (and (eq source 'vim-lsp-settings) (or (plist-get vim :executable) name))
-                          lsp-exe)
-          :args (if (and (eq source 'vim-lsp-settings) (plist-member vim :executable))
+                          lsp-exe
+                          (plist-get vim :executable))
+          :args (if (and (or (eq source 'vim-lsp-settings) (not lsp-exe))
+                         (plist-member vim :executable))
                     (plist-get vim :args)
                   (cdr (plist-get lsp :cmd)))
           :filetypes (or (plist-get vim :allowlist) (plist-get lsp :filetypes))
@@ -1464,7 +1503,8 @@ from vim-lsp-settings when it has one and from nvim-lspconfig otherwise."
   "Return the settings of installed server NAME from SOURCE.
 See `eglot-lsp-settings--settings'."
   (let ((marker (eglot-lsp-settings--read-marker source name)))
-    (eglot-lsp-settings--settings source name (plist-get marker :lspconfig))))
+    (eglot-lsp-settings--settings source name (plist-get marker :lspconfig)
+                                  (eglot-lsp-settings--strings (plist-get marker :bins)))))
 
 
 ;;; Eglot integration
@@ -1500,11 +1540,19 @@ The filetypes \"*\" and \"_\", which stand for any file, have none."
                               return path))))
 
 (defun eglot-lsp-settings--contact (source name)
-  "Return the local Eglot command of installed server NAME from SOURCE."
-  (when-let* ((path (eglot-lsp-settings--executable source name)))
-    (let* ((settings (eglot-lsp-settings--installed-settings source name))
+  "Return the local Eglot command of installed server NAME from SOURCE.
+Return nil if its start command is unknown.  When the installed program
+is not the one of the start command, the arguments are used only if all
+of them are options, since others belong to that other program."
+  (when-let* ((settings (eglot-lsp-settings--installed-settings source name))
+              (executable (plist-get settings :executable))
+              (path (eglot-lsp-settings--executable source name)))
+    (let* ((args (plist-get settings :args))
+           (same (member (file-name-nondirectory path)
+                         (list executable (concat executable ".cmd") (concat executable ".exe"))))
            (init (plist-get settings :initialization-options)))
-      (cons path (append (plist-get settings :args)
+      (cons path (append (and (or same (cl-every (lambda (arg) (string-prefix-p "-" arg)) args))
+                              args)
                          (when init (list :initializationOptions init)))))))
 
 (defun eglot-lsp-settings--remote-command (command)

@@ -98,7 +98,7 @@
   "Parse a Lua literal at point.
 Tables with only keys become hash tables, tables with only positional
 values become vectors, an empty table becomes :empty, true is t, false
-is :false and nil is :null."
+is :false and nil is :null.  A key set to nil is left out of its table."
   (let ((c (eglot-lsp-settings-lua--peek)))
     (cond
      ((null c) (eglot-lsp-settings-lua--fail "unexpected end"))
@@ -115,6 +115,10 @@ is :false and nil is :null."
       (string-to-number (match-string 0 eglot-lsp-settings-lua--src)))
      (t (eglot-lsp-settings-lua--fail "non-literal")))))
 
+(defun eglot-lsp-settings-lua--put (key value table)
+  "Set KEY to VALUE in TABLE, or remove KEY when VALUE is a Lua nil."
+  (if (eq value :null) (remhash key table) (puthash key value table)))
+
 (defun eglot-lsp-settings-lua--table ()
   "Parse a Lua table constructor at point."
   (eglot-lsp-settings-lua--expect ?{)
@@ -124,7 +128,7 @@ is :false and nil is :null."
        ((eglot-lsp-settings-lua--looking-at "\\([A-Za-z_][A-Za-z0-9_]*\\)[ \t\n]*=[^=]")
         (let ((key (match-string 1 eglot-lsp-settings-lua--src)))
           (setq eglot-lsp-settings-lua--pos (1- (match-end 0)))
-          (puthash key (eglot-lsp-settings-lua--value) keys)))
+          (eglot-lsp-settings-lua--put key (eglot-lsp-settings-lua--value) keys)))
        ((and (eq (eglot-lsp-settings-lua--peek) ?\[)
              (not (eglot-lsp-settings-lua--looking-at "\\[=*\\[")))
         (cl-incf eglot-lsp-settings-lua--pos)
@@ -132,7 +136,7 @@ is :false and nil is :null."
           (unless (stringp key) (eglot-lsp-settings-lua--fail "non-string key"))
           (eglot-lsp-settings-lua--expect ?\])
           (eglot-lsp-settings-lua--expect ?=)
-          (puthash key (eglot-lsp-settings-lua--value) keys)))
+          (eglot-lsp-settings-lua--put key (eglot-lsp-settings-lua--value) keys)))
        (t (push (eglot-lsp-settings-lua--value) items)))
       (if (memq (eglot-lsp-settings-lua--peek) '(?, ?\;))
           (cl-incf eglot-lsp-settings-lua--pos)
@@ -158,7 +162,7 @@ is :false and nil is :null."
             (eglot-lsp-settings-lua-error (cl-incf eglot-lsp-settings-lua--pos))))
          ((eglot-lsp-settings-lua--looking-at "\\_<\\(function\\|do\\|then\\)\\_>")
           (setq eglot-lsp-settings-lua--pos (match-end 0)) (cl-incf depth))
-         ((eglot-lsp-settings-lua--looking-at "\\_<end\\_>")
+         ((eglot-lsp-settings-lua--looking-at "\\_<\\(?:end\\|elseif\\)\\_>")
           (setq eglot-lsp-settings-lua--pos (match-end 0)) (cl-decf depth))
          ((memq c '(?{ ?\( ?\[)) (cl-incf eglot-lsp-settings-lua--pos) (cl-incf depth))
          ((memq c '(?} ?\) ?\]))
@@ -170,10 +174,40 @@ is :false and nil is :null."
          (t (cl-incf eglot-lsp-settings-lua--pos)))))
     (ignore src)))
 
+(defun eglot-lsp-settings-lua--function-command (text)
+  "Return the command that the Lua function TEXT starts, or nil.
+TEXT has to call `vim.lsp.rpc.start' once with a table of literal
+strings.  The first item may be the variable `cmd' when its only values
+are a literal string and `local_cmd', the same program in a project."
+  (let ((start "vim\\.lsp\\.rpc\\.start([ \t\n]*{[ \t\n]*")
+        (cmd "local cmd = \\(['\"][^'\"\\\n]+['\"]\\)[ \t]*\n"))
+    (when (and (string-match-p "\\`[ \t\n]*function[ \t]*(" text)
+               (string-match start text))
+      (let ((table (substring text (match-end 0))))
+        (unless (string-match-p start table)
+          (when (string-match "\\`cmd[ \t\n]*[,}]" table)
+            (setq table
+                  (and (string-match cmd text)
+                       (let ((program (match-string 1 text)))
+                         (and (not (string-match-p
+                                    "\\_<cmd[ \t\n]*=[^=]"
+                                    (replace-regexp-in-string
+                                     "\\_<cmd = local_cmd\\_>" ""
+                                     (string-replace (match-string 0 text) "" text))))
+                              (concat program (substring table 3)))))))
+          (when table
+            (let ((eglot-lsp-settings-lua--src (concat "{" table))
+                  (eglot-lsp-settings-lua--pos 0))
+              (condition-case nil
+                  (let ((value (eglot-lsp-settings-lua--value)))
+                    (and (eglot-lsp-settings-lua--strings value) value))
+                (eglot-lsp-settings-lua-error nil)))))))))
+
 (defun eglot-lsp-settings-lua-config-fields (text)
   "Return the fields of the table that TEXT returns at the end.
 The value is an alist of (FIELD . (ok . VALUE)) or (FIELD . (error . MESSAGE))."
-  (let ((start (let (pos (from 0))
+  (let* ((case-fold-search nil)
+         (start (let (pos (from 0))
                  (while (string-match "^return[ \t\n]*{" text from)
                    (setq pos (1- (match-end 0)) from (match-end 0)))
                  pos)))
@@ -197,7 +231,12 @@ The value is an alist of (FIELD . (ok . VALUE)) or (FIELD . (error . MESSAGE))."
                               (eglot-lsp-settings-lua-error
                                (setq eglot-lsp-settings-lua--pos value-start)
                                (eglot-lsp-settings-lua--skip-value)
-                               (cons 'error (cadr err)))))
+                               (if-let* (((equal key "cmd"))
+                                         (command (eglot-lsp-settings-lua--function-command
+                                                   (substring text value-start
+                                                              eglot-lsp-settings-lua--pos))))
+                                   (cons 'ok command)
+                                 (cons 'error (cadr err))))))
                       fields))
             (eglot-lsp-settings-lua--skip-value))
           (when (memq (eglot-lsp-settings-lua--peek) '(?, ?\;))
@@ -235,6 +274,8 @@ table (a JSON object), positional tables become vectors, false becomes
   (let ((fields (eglot-lsp-settings-lua-config-fields
                  (with-temp-buffer (insert-file-contents file) (buffer-string))))
         plist failures)
+    (unless fields
+      (push (cons "config" "the returned value is not a table constructor") failures))
     (dolist (spec '(("cmd" . :cmd) ("filetypes" . :filetypes)
                     ("init_options" . :initialization-options)
                     ("settings" . :workspace-configuration)))

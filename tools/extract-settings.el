@@ -198,9 +198,13 @@ Return the default value."
       n)))
 
 (defun eglot-lsp-settings-extract--server-blocks (text)
-  "Return the dictionary text of each `lsp_settings#register_server' in TEXT."
+  "Return the dictionary text of each server registration in TEXT.
+A registration is a call of `lsp_settings#register_server' or a
+`LspRegisterServer' command."
   (let ((start 0) blocks)
-    (while (string-match "lsp_settings#register_server([ \t\n]*" text start)
+    (while (string-match (concat "\\(?:lsp_settings#register_server(\\|"
+                                 "^[ \t]*LspRegisterServer[ \t]\\)[ \t\n]*")
+                         text start)
       (let* ((beg (match-end 0))
              (end (eglot-lsp-settings-extract--block-end text beg)))
         (push (substring text beg end) blocks)

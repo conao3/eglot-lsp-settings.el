@@ -843,6 +843,152 @@ recorded instead of run."
             "a=b")))
 
 
+;;; Plans, start commands and extraction of upstream forms
+
+(defun eglot-lsp-settings-tests--package-plan (source &optional bin)
+  "Return the commands planned for a package with SOURCE and BIN.
+Return the error symbol when there is no plan."
+  (cl-letf (((symbol-function 'eglot-lsp-settings--require) #'ignore)
+            ((symbol-function 'eglot-lsp-settings--mason-targets)
+             (lambda () '("linux_x64_gnu" "linux_x64" "linux" "unix")))
+            ((symbol-function 'eglot-lsp-settings--mason-registry)
+             (lambda () `(("demo" :source ,source :bin ,bin)))))
+    (condition-case err
+        (cl-remove-if #'functionp
+                      (plist-get (eglot-lsp-settings--mason-plan "demo") :steps))
+      (error (car err)))))
+
+(defun eglot-lsp-settings-tests--asset-plan (file &optional target)
+  "Return the commands planned for the release asset FILE for TARGET."
+  (eglot-lsp-settings-tests--package-plan
+   `(:id "pkg:github/a/b@v1"
+     :asset ,(if target `((:target ,target :file ,file)) `(:file ,file)))))
+
+(cort-deftest eglot-lsp-settings/mason-assets
+  '((:equal (eglot-lsp-settings-tests--asset-plan "demo-{{ version | strip_prefix \"v\" }}.jar")
+            '(("curl" "-fL" "-o" "demo-1.jar"
+               "https://github.com/a/b/releases/download/v1/demo-1.jar")))
+    (:equal (eglot-lsp-settings-tests--asset-plan "demo" "win_x64") 'user-error)
+    (:equal (eglot-lsp-settings-tests--asset-plan "demo.gz:libexec/" "linux")
+            '(("curl" "-fL" "-o" "demo.gz" "https://github.com/a/b/releases/download/v1/demo.gz")
+              ("mkdir" "-p" "libexec/")
+              ("gzip" "-d" "-f" "demo.gz")
+              ("mv" "demo" "libexec/")))
+    (:equal (eglot-lsp-settings-tests--asset-plan "demo-linux:demo" "linux")
+            '(("curl" "-fL" "-o" "demo" "https://github.com/a/b/releases/download/v1/demo-linux")))
+    (:equal (eglot-lsp-settings-tests--asset-plan "demo.zip:../../" "linux") 'user-error)
+    (:equal (eglot-lsp-settings-tests--asset-plan "demo-{{ version | unknown }}" "linux") 'error)
+    (:equal (eglot-lsp-settings--template "sg{{source.asset.ext}}" '(:source (:asset (:file "a"))))
+            "sg")
+    (:equal (condition-case nil
+                (eglot-lsp-settings--template "{{source.asset.ext}}" '(:source (:asset nil)))
+              (error 'error))
+            'error)))
+
+(cort-deftest eglot-lsp-settings/mason-validation
+  '((:equal (eglot-lsp-settings-tests--package-plan '(:id "pkg:npm/demo")) 'user-error)
+    (:equal (eglot-lsp-settings-tests--package-plan '(:id "pkg:npm/demo@1") '(:../demo "npm:demo"))
+            'user-error)
+    (:equal (eglot-lsp-settings-tests--package-plan '(:id "pkg:npm/demo@1") '(:demo "exec:../../demo"))
+            'user-error)
+    (:equal (eglot-lsp-settings-tests--package-plan '(:id "pkg:npm/demo@1") '(:demo "npm:demo"))
+            '(("npm" "install" "--no-save" "--no-fund" "--no-audit" "--prefix" "{dir}" "demo@1")))))
+
+(defun eglot-lsp-settings-tests--command (source name bin cmd vim)
+  "Return the arguments that start BIN of installed server NAME from SOURCE.
+CMD is the start command in nvim-lspconfig and VIM the plist of an entry
+in vim-lsp-settings.  Return `none' when the server has no contact."
+  (eglot-lsp-settings-tests--with-dir
+   (let ((eglot-lsp-settings-lspconfig-data `(("conf" :cmd ,cmd :filetypes ("demo"))))
+         (eglot-lsp-settings-data (and vim `(("entry" ,@vim)))))
+     (eglot-lsp-settings-tests--fake-server source name bin `(:lspconfig "conf" :bins (,bin)))
+     (let ((contact (eglot-lsp-settings--contact source name)))
+       (if contact (cdr contact) 'none)))))
+
+(defun eglot-lsp-settings-tests--shipped-command (name bin lspconfig)
+  "Return the arguments of Mason server NAME with program BIN and LSPCONFIG."
+  (eglot-lsp-settings-tests--with-dir
+   (eglot-lsp-settings-tests--fake-server 'mason name bin `(:lspconfig ,lspconfig :bins (,bin)))
+   (cl-loop for arg in (cdr (eglot-lsp-settings--contact 'mason name))
+            while (stringp arg) collect arg)))
+
+(cort-deftest eglot-lsp-settings/start-command
+  '((:equal (eglot-lsp-settings-tests--command 'mason "demo" "demo" '("demo" "serve") nil) '("serve"))
+    (:equal (eglot-lsp-settings-tests--command 'mason "demo-ls" "demo-ls" '("demo" "serve" "--x") nil) nil)
+    (:equal (eglot-lsp-settings-tests--command 'mason "demo" "demo" '("java" "-jar" "demo.jar") nil) nil)
+    (:equal (eglot-lsp-settings-tests--command 'mason "demo-lsp" "demo-lsp" '("demo-ls" "--stdio") nil)
+            '("--stdio"))
+    (:equal (eglot-lsp-settings-tests--command 'mason "demo" "demo-ls" nil
+                                               '(:executable "demo-ls" :args ("--stdio")))
+            '("--stdio"))
+    (:equal (eglot-lsp-settings-tests--command 'mason "demo" "demo-ls" nil nil) 'none)
+    (:equal (eglot-lsp-settings-tests--shipped-command
+             "typescript-language-server" "typescript-language-server" "ts_ls")
+            '("--stdio"))
+    (:equal (eglot-lsp-settings-tests--shipped-command "svelte-language-server" "svelteserver" "svelte")
+            '("--stdio"))
+    (:equal (plist-get (eglot-lsp-settings--settings 'vim-lsp-settings "tsc" nil) :args)
+            '("--lsp" "--stdio"))))
+
+(defun eglot-lsp-settings-tests--with-text (function text)
+  "Return the result of FUNCTION on a temporary file that contains TEXT."
+  (let ((file (make-temp-file "eglot-lsp-settings-source-")))
+    (unwind-protect
+        (progn (with-temp-file file (insert text))
+               (funcall function file))
+      (delete-file file))))
+
+(defun eglot-lsp-settings-tests--lua (&rest lines)
+  "Return the settings and failed keys of a Lua table with body LINES."
+  (let ((result (eglot-lsp-settings-tests--with-text
+                 #'eglot-lsp-settings-lua-extract-file
+                 (concat "return {\n" (string-join lines "\n") "\n}\n"))))
+    (cons (car result) (mapcar #'car (cdr result)))))
+
+(cort-deftest eglot-lsp-settings/extract-forms
+  '((:equal (eglot-lsp-settings-tests--with-text
+             #'eglot-lsp-settings-extract-file
+             (concat "augroup demo\n  au!\n  LspRegisterServer {\n"
+                     "    \\ 'name': 'demo',\n"
+                     "    \\ 'cmd': {server_info->lsp_settings#get('demo', 'cmd', [lsp_settings#exec_path('demo')]"
+                     "+lsp_settings#get('demo', 'args', ['--lsp']))},\n"
+                     "    \\ 'allowlist': lsp_settings#get('demo', 'allowlist', ['x']),\n"
+                     "    \\ }\naugroup END\n"))
+            '((("demo" :executable "demo" :args ("--lsp") :allowlist ("x")))))
+    (:equal (eglot-lsp-settings-tests--lua
+             "cmd = function() if a then b() elseif c then d() else e() end end,"
+             "filetypes = { 'x' },")
+            '((:filetypes ("x")) "cmd"))
+    (:equal (eglot-lsp-settings-tests--lua "cmd = function() local End = 1 return End end,"
+                                           "filetypes = { 'x' },")
+            '((:filetypes ("x")) "cmd"))
+    (:equal (eglot-lsp-settings-tests--lua "settings = { a = nil, ['b'] = nil, c = false },")
+            '((:workspace-configuration (:c :json-false))))
+    (:equal (eglot-lsp-settings-tests--lua
+             "cmd = function(dispatchers, config)"
+             "  local cmd = 'demo'"
+             "  if (config or {}).root_dir then"
+             "    local local_cmd = vim.fs.joinpath(config.root_dir, 'node_modules/.bin', cmd)"
+             "    if vim.fn.executable(local_cmd) == 1 then"
+             "      cmd = local_cmd"
+             "    end"
+             "  end"
+             "  return vim.lsp.rpc.start({ cmd, '--stdio' }, dispatchers)"
+             "end,")
+            '((:cmd ("demo" "--stdio"))))
+    (:equal (eglot-lsp-settings-tests--lua
+             "cmd = function(d)" "  local cmd = 'demo'" "  cmd = other()"
+             "  return vim.lsp.rpc.start({ cmd, '--stdio' }, d)" "end,")
+            '(nil "cmd"))
+    (:equal (eglot-lsp-settings-tests--lua
+             "cmd = function(d)" "  return vim.lsp.rpc.start({ 'demo', port() }, d)" "end,")
+            '(nil "cmd"))
+    (:equal (mapcar #'car (cdr (eglot-lsp-settings-tests--with-text
+                                #'eglot-lsp-settings-lua-extract-file
+                                "return vim.tbl_extend('force', vim.lsp.config.a, {\n})\n")))
+            '("config"))))
+
+
 ;;; Patching executables for NixOS
 
 (defun eglot-lsp-settings-tests--patch-elf ()
