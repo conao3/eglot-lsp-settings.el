@@ -685,7 +685,7 @@ See `eglot-lsp-settings--vim-plan' for the format."
                  (not (member (match-string 1 spec) eglot-lsp-settings--bin-kinds)))
         (user-error "%s needs `%s' binaries, which are not supported (%s)"
                     name (match-string 1 spec) bin)))
-    (list :steps (append steps (list (lambda (dir) (eglot-lsp-settings--link-bins dir purl bins))))
+    (list :steps (append steps (list (lambda (dir) (eglot-lsp-settings--link-bins dir bins))))
           :describe (format "package: %s" (plist-get source :id))
           :marker (list :version version
                         :lspconfig (plist-get (plist-get pkg :neovim) :lspconfig)
@@ -795,9 +795,8 @@ CONTEXT the template context and EXTRA the extra packages."
     (insert "#!/bin/sh\n" (string-join lines "\n") "\n"))
   (set-file-modes file #o755))
 
-(defun eglot-lsp-settings--link-bins (dir purl bins)
-  "Create DIR/bin/NAME for each (NAME . SPEC) in BINS.
-PURL is the parsed package URL of the package installed into DIR."
+(defun eglot-lsp-settings--link-bins (dir bins)
+  "Create DIR/bin/NAME for each (NAME . SPEC) in BINS."
   (let ((bin-dir (expand-file-name "bin" dir)))
     (make-directory bin-dir t)
     (pcase-dolist (`(,name . ,spec) bins)
@@ -825,7 +824,6 @@ PURL is the parsed package URL of the package installed into DIR."
                  nil)
                 ((or "exec" 'nil) (expand-file-name arg dir))
                 (_ (error "Binary `%s' of kind `%s' is not supported" name kind)))))
-        (ignore purl)
         (when target
           (unless (file-exists-p target)
             (error "Binary `%s' was not installed: %s" name target))

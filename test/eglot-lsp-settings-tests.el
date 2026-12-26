@@ -56,6 +56,8 @@ mason-registry/registry.json from the fixtures."
           (eglot-lsp-settings--queue nil)
           (eglot-lsp-settings--current nil)
           (eglot-lsp-settings--worker nil)
+          (eglot-lsp-settings--process nil)
+          (eglot-lsp-settings-buffer-name (generate-new-buffer-name " *installer log*"))
           (eglot-lsp-settings-default-source 'vim-lsp-settings)
           (eglot-lsp-settings-ensure-servers nil)
           (eglot-lsp-settings-patch-elf nil)
@@ -73,6 +75,10 @@ mason-registry/registry.json from the fixtures."
                 (eglot-lsp-settings--mason-file))
      (unwind-protect
          (progn ,@body)
+       (when (process-live-p eglot-lsp-settings--process)
+         (delete-process eglot-lsp-settings--process))
+       (when (get-buffer eglot-lsp-settings-buffer-name)
+         (kill-buffer eglot-lsp-settings-buffer-name))
        (delete-directory eglot-lsp-settings-dir t))))
 
 (defun eglot-lsp-settings-tests--fake-server (source name &optional executable marker)
@@ -265,6 +271,11 @@ Return the value the callback received."
                         '(:pyright (:disableTaggedHints t)
                                    :python (:analysis (:autoSearchPaths t :useLibraryCodeForTypes t
                                                                         :diagnosticMode "openFilesOnly"))))
+                (:equal (eglot-lsp-settings-tests--lspconfig "gopls.lua" :cmd) '("gopls"))
+                (:equal (eglot-lsp-settings-tests--lspconfig "gopls.lua" :filetypes)
+                        '("go" "gomod" "gowork" "gotmpl"))
+                (:equal (eglot-lsp-settings-tests--lspconfig "gopls.lua" :workspace-configuration)
+                        '(:gopls (:semanticTokens t)))
                 (:equal (eglot-lsp-settings-tests--lspconfig "lua_ls.lua" :workspace-configuration)
                         '(:Lua (:codeLens (:enable t) :hint (:enable t :semicolon "Disable"))))
                 (:equal (eglot-lsp-settings-tests--lspconfig "rust_analyzer.lua" :cmd) '("rust-analyzer"))))
@@ -338,12 +349,17 @@ Return the value the callback received."
              (and (member (expand-file-name "bin" dir) exec-path) t))))))
 
 (defun eglot-lsp-settings-tests--alternatives ()
-  "Return the contact type when two installed servers share a mode."
+  "Check both local Go contacts and delegation to the chooser."
   (eglot-lsp-settings-tests--with-dir
-   (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls")
-   (eglot-lsp-settings-tests--fake-server 'mason "gopls" nil '(:lspconfig "gopls"))
-   (eglot-lsp-settings-setup)
-   (functionp (cdr (eglot-lsp-settings-tests--entry 'go-mode)))))
+   (let ((vim (eglot-lsp-settings-tests--fake-server 'vim-lsp-settings "gopls"))
+         (mason (eglot-lsp-settings-tests--fake-server 'mason "gopls" nil '(:lspconfig "gopls"))))
+     (cl-letf (((symbol-function 'eglot-alternatives)
+                (lambda (contacts)
+                  (lambda (arg) (cons arg (mapcar #'car contacts))))))
+       (eglot-lsp-settings-setup)
+       (equal (funcall (cdr (eglot-lsp-settings-tests--entry 'go-mode)) 'local)
+              (list 'local (expand-file-name "gopls" vim)
+                    (expand-file-name "bin/gopls" mason)))))))
 
 (defun eglot-lsp-settings-tests--uninstall ()
   "Return facts after uninstalling a server."
@@ -460,6 +476,14 @@ Return the value the callback received."
                          :test #'equal))
       (delete-file file))))
 
+(defun eglot-lsp-settings-tests--release-installer (&optional before)
+  "Wait for the installer, run BEFORE if provided, then unblock its shell read."
+  (with-timeout (5 (error "Installer did not start"))
+    (while (not eglot-lsp-settings--process)
+      (accept-process-output nil 0.01)))
+  (when before (funcall before))
+  (process-send-string eglot-lsp-settings--process "\n"))
+
 (defun eglot-lsp-settings-tests--ensure ()
   "Run ensure for two vim-lsp-settings servers and return the order of installs."
   (eglot-lsp-settings-tests--with-dir
@@ -467,11 +491,13 @@ Return the value the callback received."
      (dolist (name '("gopls" "texlab"))
        (with-temp-file (expand-file-name (format "installer/install-%s.sh" name)
                                          (eglot-lsp-settings--repository-dir))
-         (insert (format "printf '#!/bin/sh\\n' > %s\nchmod +x %s\nsleep 0.2\n" name name))))
+         (when (equal name "gopls") (insert "read -r ready\n"))
+         (insert (format "printf '#!/bin/sh\\n' > %s\nchmod +x %s\n" name name))))
      (let ((eglot-lsp-settings-ensure-servers '("gopls" "texlab")))
        (eglot-lsp-settings--register)
        (vow-wait (eglot-lsp-settings-ensure) 10)
-       (push (length eglot-lsp-settings--queue) order)
+       (eglot-lsp-settings-tests--release-installer
+        (lambda () (push (length eglot-lsp-settings--queue) order)))
        (with-timeout (30 nil)
          (while (or eglot-lsp-settings--current eglot-lsp-settings--queue)
            (accept-process-output nil 0.1)))
@@ -514,7 +540,12 @@ recorded instead of run."
          (eglot-lsp-settings--mason-cache nil)
          (eglot-lsp-settings-default-source 'vim-lsp-settings)
          (eglot-lsp-settings-ensure-servers '("pyright" "gopls"))
-         (queued nil))
+         (events nil)
+         (ready (lambda (source)
+                  (vow-then (vow-delay 0)
+                            (lambda (_)
+                              (push source events)
+                              t)))))
     (unwind-protect
         (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Asked")))
                   ((symbol-function 'eglot-lsp-settings--clone-repository)
@@ -522,31 +553,28 @@ recorded instead of run."
                      (make-directory (expand-file-name "installer" (eglot-lsp-settings--repository-dir)) t)
                      (copy-file (expand-file-name "settings.json" eglot-lsp-settings-tests--fixtures)
                                 (expand-file-name "settings.json" (eglot-lsp-settings--repository-dir)))
-                     (vow-delay 0.1 t)))
+                     (funcall ready 'vim-lsp-settings)))
                   ((symbol-function 'eglot-lsp-settings--fetch-mason-registry)
                    (lambda ()
                      (make-directory (file-name-directory (eglot-lsp-settings--mason-file)) t)
                      (copy-file (expand-file-name "mason-registry.json" eglot-lsp-settings-tests--fixtures)
                                 (eglot-lsp-settings--mason-file))
-                     (vow-delay 0.1 t)))
+                     (funcall ready 'mason)))
                   ((symbol-function 'eglot-lsp-settings--enqueue)
-                   (lambda (source name _cb) (push (cons source name) queued))))
+                   (lambda (source name _cb) (push (cons source name) events))))
           (vow-wait (eglot-lsp-settings-ensure) 10)
-          (nreverse queued))
+          (nreverse events))
       (delete-directory eglot-lsp-settings-dir t))))
 
 (defun eglot-lsp-settings-tests--failed-update ()
   "Reinstall gopls with a failing installer and return what is left."
   (eglot-lsp-settings-tests--with-dir
    (eglot-lsp-settings-tests--install "gopls" "printf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n")
-   (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "sleep 1\nexit 1\n"))
+   (with-temp-file (eglot-lsp-settings--installer "gopls") (insert "read -r ready\nexit 1\n"))
    (let ((ok (eglot-lsp-settings-tests--wait
               (lambda (cb)
                 (eglot-lsp-settings--enqueue 'vim-lsp-settings "gopls" cb)
-                (with-timeout (5 (error "Reinstall did not start"))
-                  (while (not eglot-lsp-settings--current)
-                    (accept-process-output nil 0.01)))
-                (eglot-lsp-settings-setup)))))
+                (eglot-lsp-settings-tests--release-installer #'eglot-lsp-settings-setup)))))
      (list ok
            (eglot-lsp-settings--installed-p 'vim-lsp-settings "gopls")
            (and (eglot-lsp-settings--executable 'vim-lsp-settings "gopls") t)
@@ -571,7 +599,7 @@ recorded instead of run."
                                      :bins ("pyright" "pyright-langserver"))
                             t current))
                 (:equal (eglot-lsp-settings-tests--ensure-fresh)
-                        '((mason . "pyright") (vim-lsp-settings . "gopls")))
+                        '(vim-lsp-settings mason (mason . "pyright") (vim-lsp-settings . "gopls")))
                 (:equal (eglot-lsp-settings-tests--failed-update) '(nil t t ("gopls") t))))
 
 
@@ -580,13 +608,14 @@ recorded instead of run."
   (eglot-lsp-settings-tests--with-dir
    (with-temp-file (expand-file-name "installer/install-gopls.sh"
                                     (eglot-lsp-settings--repository-dir))
-     (insert "sleep 0.2\nprintf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n"))
+     (insert "read -r ready\nprintf '#!/bin/sh\\n' > gopls\nchmod +x gopls\n"))
    (let (results)
      (with-temp-buffer
        (eglot-lsp-settings-install-server
         "gopls" (lambda (ok) (push (list 'first ok) results)
                   (error "Callback failed"))))
      (eglot-lsp-settings-install-server "gopls" (lambda (ok) (push (list 'second ok) results)))
+     (eglot-lsp-settings-tests--release-installer)
      (vow-wait eglot-lsp-settings--worker 5)
      (nreverse results))))
 
@@ -955,6 +984,22 @@ in vim-lsp-settings.  Return `none' when the server has no contact."
                      "    \\ 'allowlist': lsp_settings#get('demo', 'allowlist', ['x']),\n"
                      "    \\ }\naugroup END\n"))
             '((("demo" :executable "demo" :args ("--lsp") :allowlist ("x")))))
+    (:equal (mapcar #'car
+                    (eglot-lsp-settings-tests--with-text
+                     #'eglot-lsp-settings-extract-file
+                     (concat "LspRegisterServer {'name':'x','note':\"\\\"}\",'allowlist':['go']}\n"
+                             "LspRegisterServer {'name':'y','note':\"{\"}\n"
+                             "LspRegisterServer {'name':'z'}\n")))
+            '(("x" :allowlist ("go")) ("y") ("z")))
+    (:equal (mapcar (lambda (res) (list (caar res) (mapcar #'car (cdr res))))
+                    (eglot-lsp-settings-tests--with-text
+                     #'eglot-lsp-settings-extract-file
+                     (concat "LspRegisterServer {'name':get_name()}\n"
+                             "LspRegisterServer {}\n"
+                             "LspRegisterServer {'name':42}\n"
+                             "LspRegisterServer {'name':''}\n")))
+            '((nil ("name" "cmd")) (nil ("name" "cmd"))
+              (nil ("name" "cmd")) (nil ("name" "cmd"))))
     (:equal (eglot-lsp-settings-tests--lua
              "cmd = function() if a then b() elseif c then d() else e() end end,"
              "filetypes = { 'x' },")

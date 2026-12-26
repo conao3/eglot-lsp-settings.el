@@ -192,6 +192,10 @@ Return the default value."
         (let ((c (aref text i)))
           (cond
            ((eq c ?') (setq i (or (string-search "'" text (1+ i)) n)))
+           ((eq c ?\")
+            (cl-incf i)
+            (while (and (< i n) (not (eq (aref text i) ?\")))
+              (cl-incf i (if (eq (aref text i) ?\\) 2 1))))
            ((eq c ?{) (cl-incf depth))
            ((eq c ?}) (cl-decf depth) (when (= depth 0) (throw 'done (1+ i))))))
         (cl-incf i))
@@ -270,15 +274,19 @@ becomes nil."
 
 (defun eglot-lsp-settings-extract-file (file)
   "Extract server entries from FILE.
-Return a list of (ENTRY . FAILURES) where ENTRY is a plist and
-FAILURES is a list of (KEY . MESSAGE)."
+Return a list of (ENTRY . FAILURES) where ENTRY is (NAME . PLIST)
+and FAILURES is a list of (KEY . MESSAGE).  Invalid names yield nil
+for NAME and a failure for the name key."
   (let ((text (eglot-lsp-settings-extract--join-continuations
                (with-temp-buffer (insert-file-contents file) (buffer-string))))
         result)
     (dolist (block (eglot-lsp-settings-extract--server-blocks text))
-      (let ((name (cdr (eglot-lsp-settings-extract--key block "name")))
-            (entry nil)
-            (failures nil))
+      (let (name entry failures)
+        (pcase (eglot-lsp-settings-extract--key block "name")
+          ((and `(ok . ,value) (guard (and (stringp value) (not (string-blank-p value)))))
+           (setq name value))
+          (`(error . ,msg) (push (cons "name" msg) failures))
+          (_ (push '("name" . "expected a nonempty string") failures)))
         (pcase (eglot-lsp-settings-extract--command block)
           (`(ok . ,cmd) (setq entry (list :executable (car cmd) :args (cdr cmd))))
           (`(error . ,msg) (push (cons "cmd" msg) failures)))
@@ -315,10 +323,11 @@ FAILURES is a list of (KEY . MESSAGE)."
     (dolist (file files)
       (dolist (res (eglot-lsp-settings-extract-file file))
         (let ((entry (car res)))
-          (push entry entries)
-          (dolist (key '(:executable :initialization-options :workspace-configuration :allowlist))
-            (when (plist-member (cdr entry) key)
-              (cl-incf (gethash key counts 0))))
+          (when (car entry)
+            (push entry entries)
+            (dolist (key '(:executable :initialization-options :workspace-configuration :allowlist))
+              (when (plist-member (cdr entry) key)
+                (cl-incf (gethash key counts 0)))))
           (dolist (f (cdr res))
             (push (list (file-name-nondirectory file) (car f) (cdr f)) failures)))))
     (setq entries (sort entries (lambda (a b) (string< (car a) (car b)))))

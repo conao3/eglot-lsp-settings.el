@@ -152,7 +152,7 @@ is :false and nil is :null.  A key set to nil is left out of its table."
 
 (defun eglot-lsp-settings-lua--skip-value ()
   "Skip any Lua expression at point up to the next field separator."
-  (let ((depth 0) (src eglot-lsp-settings-lua--src) done)
+  (let ((depth 0) done)
     (while (not done)
       (let ((c (eglot-lsp-settings-lua--peek)))
         (cond
@@ -171,8 +171,7 @@ is :false and nil is :null.  A key set to nil is left out of its table."
          ((and (memq c '(?, ?\;)) (= depth 0)) (setq done t))
          ((eglot-lsp-settings-lua--looking-at "[A-Za-z_][A-Za-z0-9_]*")
           (setq eglot-lsp-settings-lua--pos (match-end 0)))
-         (t (cl-incf eglot-lsp-settings-lua--pos)))))
-    (ignore src)))
+         (t (cl-incf eglot-lsp-settings-lua--pos)))))))
 
 (defun eglot-lsp-settings-lua--function-command (text)
   "Return the command that the Lua function TEXT starts, or nil.
