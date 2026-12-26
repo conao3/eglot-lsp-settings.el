@@ -1,0 +1,85 @@
+{
+  "base": "7a313195b4507a3c9fad94b679668c22fd56031e",
+  "stage": 1,
+  "scope": "All files in baseline.json",
+  "notes": "Static review only. No unconditional test passes, redundant forwarding wrappers, code-restating comments or confirmed obsolete runtime paths identified. Process-output waits allow early completion. No timeout or signal victim sleeps are included.",
+  "findings": [
+    {
+      "id": "S01",
+      "category": "Weak assertion",
+      "file": "test/eglot-lsp-settings-tests.el",
+      "line": 340,
+      "detail": "The alternatives check at line 410 accepts any function. The contact at eglot-lsp-settings.el lines 1590-1599 is a lambda even with one server. Stub eglot-alternatives and verify that both distinct paths reach it."
+    },
+    {
+      "id": "S02",
+      "category": "Shared log",
+      "file": "test/eglot-lsp-settings-tests.el",
+      "line": 701,
+      "detail": "The read-only cleanup test searches the entire installer log. Lines 440 and 542 can emit the same gopls exit message earlier. Suppress the current message and run after failed-then-ok to check for a false pass. Use a fresh log per test."
+    },
+    {
+      "id": "S03",
+      "category": "Fixed waits",
+      "file": "test/eglot-lsp-settings-tests.el",
+      "line": 470,
+      "detail": "Two successful installers each sleep 0.2 s. The rollback script at 542 sleeps 1 s before exit 1 and the callback script at 583 sleeps 0.2 s before success. All finish normally. Use explicit release signals after observing queue state, setup during replacement and callback registration respectively. Preserve the timeouts."
+    },
+    {
+      "id": "S04",
+      "category": "Fixed waits",
+      "file": "test/eglot-lsp-settings-tests.el",
+      "line": 525,
+      "detail": "The two fixture copies finish before the 0.1 s vow delays at 525 and 531. The preparations run sequentially. Use controlled pending vows and verify that no job queues before resolution."
+    },
+    {
+      "id": "S05",
+      "category": "Unused fixture",
+      "file": "test/fixtures/lspconfig/gopls.lua",
+      "line": 1,
+      "detail": "The extraction tests select Lua fixtures by explicit file name. Only pyright, lua_ls and rust_analyzer are requested. Check whether gopls should have its own extraction assertion."
+    },
+    {
+      "id": "S06",
+      "category": "Unused argument",
+      "file": "eglot-lsp-settings.el",
+      "line": 798,
+      "detail": "The plan closure at 688 captures purl for link-bins. Its only use inside the function is (ignore purl) at 828. Verify the private call signature against all callers."
+    },
+    {
+      "id": "S07",
+      "category": "Unused binding",
+      "file": "tools/extract-lspconfig.el",
+      "line": 155,
+      "detail": "The skip-value loop reads through parser helpers. Its local src is used only by (ignore src) at 175. Check with byte compilation."
+    },
+    {
+      "id": "S08",
+      "category": "Duplicate logic",
+      "file": "eglot-lsp-settings.el",
+      "line": 1367,
+      "detail": "All three server row variants at 1367, 1384 and 1396 compute the same Settings column from initialization options and workspace configuration. Check that all three render the same values for empty and populated settings."
+    },
+    {
+      "id": "S09",
+      "category": "Duplicate logic",
+      "file": "tools/extract-lspconfig.el",
+      "line": 248,
+      "detail": "The Lua and Vim converters share recursive plist, vector, false and null conversion (tools/extract-settings.el:245). Preserve the different empty-object representations and standalone batch loading if sharing code."
+    },
+    {
+      "id": "S10",
+      "category": "Extraction bug",
+      "file": "tools/extract-settings.el",
+      "line": 187,
+      "detail": "The brace scanner skips single-quoted strings only. A double-quoted value containing a closing brace ends the registration early. Put a double-quoted \"}\" in a field before allowlist and verify that the later field survives."
+    },
+    {
+      "id": "S11",
+      "category": "Extraction bug",
+      "file": "tools/extract-settings.el",
+      "line": 279,
+      "detail": "Taking cdr of the name result discards its status. A computed name such as get_name() produces an error string as the entry key. A missing name produces nil. Verify both inputs report a name failure and omit the invalid entry."
+    }
+  ]
+}

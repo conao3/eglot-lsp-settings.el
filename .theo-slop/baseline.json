@@ -1,0 +1,56 @@
+{
+  "base": "7a313195b4507a3c9fad94b679668c22fd56031e",
+  "environment": "Codex Cloud VM, Debian 13",
+  "status": "unavailable",
+  "reason": "Emacs 31.1 and Keg absent. Makefile:44 fails with shell exit 127 before Cort starts. No flake loop or test timing possible.",
+  "clock": "Python time.perf_counter_ns around subprocess.run",
+  "targets": [
+    {
+      "command": "make test",
+      "exit_code": 2,
+      "attempt_wall_ns": 8763471,
+      "groups": 20,
+      "assertions": 96,
+      "completed_runs": 0,
+      "test_wall_seconds": null,
+      "flaky_tests": null
+    },
+    {
+      "command": "make e2e",
+      "exit_code": 2,
+      "attempt_wall_ns": 3595740,
+      "groups": 1,
+      "assertions": 3,
+      "completed_runs": 0,
+      "test_wall_seconds": null,
+      "flaky_tests": null
+    }
+  ],
+  "lines": {
+    ".dir-locals.el": 2,
+    ".github/workflows/ci.yml": 58,
+    ".github/workflows/update-data.yml": 51,
+    "Keg": 9,
+    "Makefile": 65,
+    "eglot-lsp-settings-data.el": 197,
+    "eglot-lsp-settings-lspconfig-data.el": 466,
+    "eglot-lsp-settings.el": 1700,
+    "test/eglot-lsp-settings-e2e.el": 122,
+    "test/eglot-lsp-settings-tests.el": 1070,
+    "test/fixtures/lspconfig/gopls.lua": 120,
+    "test/fixtures/lspconfig/lua_ls.lua": 93,
+    "test/fixtures/lspconfig/pyright.lua": 82,
+    "test/fixtures/lspconfig/rust_analyzer.lua": 212,
+    "test/fixtures/mason-registry.json": 325,
+    "test/fixtures/settings.json": 2673,
+    "test/fixtures/settings/gopls.vim": 74,
+    "test/fixtures/settings/haskell-language-server-wrapper.vim": 42,
+    "test/fixtures/settings/pyright-langserver.vim": 17,
+    "test/fixtures/settings/rust-analyzer.vim": 288,
+    "test/fixtures/settings/texlab.vim": 157,
+    "test/fixtures/settings/typescript-language-server.vim": 35,
+    "test/fixtures/settings/yaml-language-server.vim": 32,
+    "tools/extract-lspconfig.el": 355,
+    "tools/extract-settings.el": 368
+  }
+}
